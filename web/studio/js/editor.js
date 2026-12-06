@@ -26,6 +26,13 @@ export function openEditor(app, project, { autorun = false } = {}) {
     codeFile: null,
   };
   const P = () => hist.project;
+  st.closedGroups ??= new Set();
+  st.navTab ??= "project";
+  st.navFilter ??= "";
+  st.findQuery ??= "";
+  st.tabs ??= [];
+  /** @type {((line: number) => void) | null} */
+  var jumpUpdate = null;
   const screen = () => screenById(P(), st.screenId) ?? P().screens[0];
 
   /** All edits go through here. opts.rerender refreshes the inspector (structural changes). */
@@ -378,7 +385,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
         clearTimeout(code.timer); code.status("typing");
         code.timer = setTimeout(() => (code.fileScreen ? codeChanged(text) : saveOwnFile(code.key, text)), 260);
       },
-      onCursor: (line) => { clearTimeout(code.curTimer); code.curTimer = setTimeout(() => cursorAt(line), 120); },
+      onCursor: (line) => { jumpUpdate?.(line); clearTimeout(code.curTimer); code.curTimer = setTimeout(() => cursorAt(line), 120); },
       completions: completionsFor,
     });
     const nav = h("nav", { class: "code-files", "aria-label": "Files" });
@@ -410,14 +417,15 @@ export function openEditor(app, project, { autorun = false } = {}) {
         refresh({ inspector: true }); buildCodeView();
       } }, icon("arrow.clockwise"), h("span", { class: "hide-sm", text: "Regenerate" })) : null);
     const tools = h("div", { class: "canvas-tools code-tools" },
-      h("div", { class: "crumb glass", text: file.split("/").slice(1).join(" › ") }),
+      jumpBar(file, ed),
       h("div", { class: "hstack" }, resetBtn,
         h("button", { class: "btn btn-sm glass", title: "Copy this file", onclick: async () => {
           try { await navigator.clipboard.writeText(ed.value); toast("Copied to clipboard"); } catch { toast("Your browser blocked clipboard access"); }
         } }, icon("doc.on.doc"), h("span", { class: "hide-sm", text: "Copy" })),
         h("button", { class: "btn btn-sm glass", title: "Download the whole Xcode project source", onclick: () => exportSource(P()) }, icon("square.and.arrow.down"), h("span", { class: "hide-sm", text: ".zip" })),
         canvasBtn));
-    const editorCol = h("div", { class: "code-editor-col" }, resizer("fw", 1, 140, () => 360), note, ed.el, issues);
+    openTab(file);
+    const editorCol = h("div", { class: "code-editor-col" }, resizer("fw", 1, 140, () => 360), tabBar(file), note, ed.el, issues);
     const canvasBar = h("div", { class: "code-canvas-bar" });
     const canvasCol = st.showCanvas ? h("div", { class: "code-canvas" },
       resizer("cw", -1, 260, () => Math.max(300, canvas.clientWidth - 420), () => canvasCol.offsetWidth),
@@ -431,7 +439,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     canvas.replaceChildren(tools, h("div", { class: `code-ide${st.showCanvas ? "" : " no-canvas"}` }, nav, editorCol, canvasCol));
 
     code = {
-      ed, file, fileScreen, key, nav, issues, paused, canvasCol, drawBar, timer: 0, curTimer: 0, lineMap: [], diags: [],
+      ed, file, fileScreen, key, nav, issues, editorCol, paused, canvasCol, drawBar, timer: 0, curTimer: 0, lineMap: [], diags: [],
       status(kind, n = 0) {
         const map = { ok: ["checkmark.circle", "Live", "ok"], typing: ["ellipsis", "Updating…", "busy"], warn: ["exclamationmark.triangle", `Live · ${n} not previewed`, "warn"],
           error: ["xmark.octagon", "Preview paused", "error"], empty: ["doc", "Empty file", "warn"], ro: ["checkmark.circle", "Live", "ok"],
@@ -460,9 +468,114 @@ export function openEditor(app, project, { autorun = false } = {}) {
   }
 
   // Project navigator, Xcode style: the app folder, its groups (Views, Models, …) and files, plus README.
-  st.closedGroups ??= new Set();
+
+  /** Open-file tabs, like Xcode's tab bar. */
+  function openTab(f) { if (!st.tabs.includes(f)) st.tabs.push(f); if (st.tabs.length > 8) st.tabs.shift(); }
+  function openFile(f, line) {
+    const s = screenOfFile(f);
+    st.codeFile = f;
+    if (s) openScreen(s.id); else buildCodeView();
+    if (line) requestAnimationFrame(() => code?.ed.goTo(line, 1));
+  }
+  function tabBar(current) {
+    const files = generate(P());
+    st.tabs = st.tabs.filter((f) => files[f] != null);
+    return h("div", { class: "code-tabs", role: "tablist", "aria-label": "Open files" }, st.tabs.map((f) =>
+      h("div", { class: `code-tab${f === current ? " on" : ""}`, role: "tab", "aria-selected": String(f === current), title: f, tabindex: "0",
+        onclick: () => { if (f !== current) openFile(f); },
+        onkeydown: (e) => { if (e.key === "Enter" && f !== current) openFile(f); },
+        onauxclick: (e) => { if (e.button === 1) closeTab(f, current); } },
+        icon(f.endsWith(".md") ? "doc.text" : "swift"), h("span", { text: f.split("/").pop() }),
+        h("button", { class: "code-tab-x", title: "Close tab", "aria-label": `Close ${f.split("/").pop()}`, onclick: (e) => { e.stopPropagation(); closeTab(f, current); } }, icon("xmark")))));
+  }
+  function closeTab(f, current) {
+    const i = st.tabs.indexOf(f);
+    st.tabs.splice(i, 1);
+    if (f !== current) { code.editorCol?.querySelector(".code-tabs")?.replaceWith(tabBar(current)); buildCodeView(); return; }
+    const next = st.tabs[Math.min(i, st.tabs.length - 1)];
+    openFile(next ?? fileKeyFor(st.screenId));
+  }
+
+  /** Declarations in a Swift file for the jump bar: types, funcs, properties (with their lines). */
+  function symbolsOf(text) {
+    const out = [];
+    text.split("\n").forEach((line, i) => {
+      const m = line.match(/^(\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:private|fileprivate|public|internal|static|final|override|mutating)\s+)*(struct|class|enum|protocol|extension|func|var|let|case)\s+([A-Za-z_][\w.]*)/);
+      if (!m || m[2] === "case" || ((m[2] === "var" || m[2] === "let") && m[1].length > 8)) return;
+      out.push({ kind: m[2], name: m[3], line: i + 1, depth: Math.floor(m[1].length / 4) });
+    });
+    return out;
+  }
+  const KIND_BADGE = { struct: ["S", "#a167e6"], class: ["C", "#a167e6"], enum: ["E", "#a167e6"], protocol: ["Pr", "#a167e6"], extension: ["Ex", "#a167e6"], func: ["M", "#4ea8ff"], var: ["P", "#4ec97a"], let: ["P", "#4ec97a"] };
+  const badge = (k) => h("span", { class: "sym-badge", style: { background: KIND_BADGE[k]?.[1] ?? "#888" }, text: KIND_BADGE[k]?.[0] ?? "?" });
+  function jumpBar(file, ed) {
+    const parts = file.split("/");
+    const sym = h("button", { class: "jb-seg jb-sym", title: "Jump to a declaration", onclick: (e) => {
+      const syms = symbolsOf(ed.value);
+      if (!syms.length) { toast("No declarations in this file"); return; }
+      menu(e.currentTarget, syms.map((s) => ({ label: `${"  ".repeat(s.depth)}${s.name}`, icon: s.kind === "func" ? "chevron.left.forwardslash.chevron.right" : s.kind === "var" || s.kind === "let" ? "circle" : "square.stack", onClick: () => ed.goTo(s.line, 1) })), { align: "left", cls: "jb-menu" });
+    } });
+    const drawSym = (line) => {
+      const syms = symbolsOf(ed.value).filter((s) => s.line <= line);
+      const cur = syms[syms.length - 1];
+      sym.replaceChildren(...(cur ? [badge(cur.kind), h("span", { text: cur.name })] : [h("span", { class: "muted", text: "No selection" })]), icon("chevron.down"));
+    };
+    drawSym(1);
+    jumpUpdate = drawSym;
+    return h("nav", { class: "jumpbar glass", "aria-label": "Jump bar" },
+      ...parts.flatMap((p, i) => [i ? h("span", { class: "jb-sep" }, icon("chevron.right")) : null,
+        h("span", { class: "jb-seg" }, icon(i === parts.length - 1 ? (p.endsWith(".md") ? "doc.text" : "swift") : "folder"), h("span", { text: p }))]),
+      h("span", { class: "jb-sep" }, icon("chevron.right")), sym);
+  }
+
   function drawFileNav() {
     if (!code) return;
+    const tabs = h("div", { class: "nav-tabs", role: "tablist", "aria-label": "Navigators" }, [["project", "folder", "Project"], ["find", "magnifyingglass", "Find"], ["issues", "exclamationmark.triangle", "Issues"]].map(([k, ic, l]) =>
+      h("button", { role: "tab", "aria-selected": String(st.navTab === k), title: `${l} navigator`, "aria-label": `${l} navigator`, onclick: () => { st.navTab = k; drawFileNav(); } }, icon(ic))));
+    if (st.navTab === "find") return drawFind(tabs);
+    if (st.navTab === "issues") return drawIssueNav(tabs);
+    drawProject(tabs);
+  }
+  function drawFind(tabs) {
+    const input = h("input", { class: "nav-search", type: "search", placeholder: "Find in project", value: st.findQuery, "aria-label": "Find in project" });
+    const results = h("div", { class: "find-results" });
+    const run = () => {
+      const q = st.findQuery = input.value;
+      if (!q.trim()) { results.replaceChildren(h("p", { class: "nav-empty", text: "Search every file in the project." })); return; }
+      const files = generate(P()); let total = 0;
+      const lc = q.toLowerCase(), out = [];
+      for (const [f, text] of Object.entries(files)) {
+        const hits = [];
+        text.split("\n").forEach((line, i) => { if (line.toLowerCase().includes(lc) && hits.length < 50) hits.push([i + 1, line]); });
+        if (!hits.length) continue;
+        total += hits.length;
+        out.push(h("div", { class: "find-file" }, icon(f.endsWith(".md") ? "doc.text" : "swift"), h("span", { text: f.split("/").pop() }), h("span", { class: "find-n", text: String(hits.length) })),
+          ...hits.map(([n, line]) => {
+            const t = line.trim(), at = t.toLowerCase().indexOf(lc);
+            return h("button", { class: "find-hit", onclick: () => openFile(f, n) }, h("span", { class: "find-ln", text: String(n) }),
+              h("span", {}, t.slice(0, at), h("mark", { text: t.slice(at, at + q.length) }), t.slice(at + q.length)));
+          }));
+      }
+      results.replaceChildren(h("p", { class: "nav-empty", text: total ? `${total} result${total === 1 ? "" : "s"}` : "No results" }), ...out);
+    };
+    input.addEventListener("input", run);
+    code.nav.replaceChildren(tabs, input, results);
+    run();
+    input.focus();
+  }
+  function drawIssueNav(tabs) {
+    const out = [];
+    for (const s of P().screens) {
+      const f = fileKeyFor(s.id), text = generate(P())[f];
+      const diags = parseScreen(text, { screen: s, project: P() }).diags.filter((d) => d.severity !== "info");
+      if (!diags.length) continue;
+      out.push(h("div", { class: "find-file" }, icon("swift"), h("span", { text: f.split("/").pop() }), h("span", { class: "find-n", text: String(diags.length) })),
+        ...diags.map((d) => h("button", { class: `find-hit issue-${d.severity}`, onclick: () => openFile(f, d.line) },
+          icon(d.severity === "error" ? "xmark.octagon" : "exclamationmark.triangle"), h("span", { text: `${d.message} (line ${d.line})` }))));
+    }
+    code.nav.replaceChildren(tabs, out.length ? h("div", { class: "find-results" }, ...out) : h("p", { class: "nav-empty" }, icon("checkmark.circle"), " No issues"));
+  }
+  function drawProject(tabs) {
     const all = Object.keys(generate(P()));
     const a = appDir();
     const fileRow = (f, depth) => {
@@ -501,10 +614,18 @@ export function openEditor(app, project, { autorun = false } = {}) {
         { label: "Swift File", icon: "doc", onClick: () => newFile("swift") },
         { label: "Color extension", icon: "paintpalette", onClick: () => newFile("ext") },
       ], { align: "left" }) }, icon("plus")));
-    code.nav.replaceChildren(head, ...folder(a, a, 0, [
-      ...top.map((f) => fileRow(`${a}/${f}`, 1)),
-      ...dirs.flatMap((d) => folder(`${a}/${d}`, d, 1, dirKids(d))),
-    ]), ...all.filter((f) => !f.startsWith(a + "/")).map((f) => fileRow(f, 0)));
+    const q = st.navFilter.trim().toLowerCase();
+    const filterBox = h("input", { class: "nav-search nav-filter", type: "search", placeholder: "Filter", value: st.navFilter, "aria-label": "Filter files" });
+    filterBox.addEventListener("input", () => { st.navFilter = filterBox.value; drawFileNav(); code.nav.querySelector(".nav-filter")?.focus(); });
+    const tree = q
+      ? all.filter((f) => f.split("/").pop().toLowerCase().includes(q)).map((f) => fileRow(f, 0))
+      : [...folder(a, a, 0, [
+        ...top.map((f) => fileRow(`${a}/${f}`, 1)),
+        ...dirs.flatMap((d) => folder(`${a}/${d}`, d, 1, dirKids(d))),
+      ]), ...all.filter((f) => !f.startsWith(a + "/")).map((f) => fileRow(f, 0))];
+    code.nav.replaceChildren(tabs, head, h("div", { class: "nav-tree" }, ...tree), filterBox);
+    const cur = code.nav.querySelector(".nav-filter");
+    if (q && cur) { cur.focus(); cur.setSelectionRange(cur.value.length, cur.value.length); }
   }
   function fileMenu(anchor, k) {
     menu(anchor, [

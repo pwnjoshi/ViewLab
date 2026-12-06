@@ -68,3 +68,29 @@ test("code: App and ContentView are editable, new files can be added, and the ex
   await expect(page.locator(".code-files .code-file", { hasText: "Expense.swift" })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("code IDE: tabs, jump bar symbols, find in project and the filter", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio/demo/settings");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  const nav = page.locator(".code-files");
+  await nav.getByRole("button", { name: "ContentView.swift" }).click();
+  await nav.getByRole("button", { name: "SettingsView.swift" }).click();
+  const tabs = page.getByRole("tablist", { name: "Open files" });
+  await expect(tabs.getByRole("tab")).toHaveCount(2);
+  await tabs.getByRole("button", { name: "Close ContentView.swift" }).click();
+  await expect(tabs.getByRole("tab")).toHaveCount(1);
+  // jump bar lists declarations
+  await page.locator(".jb-sym").click();
+  await expect(page.getByRole("menuitem", { name: /SettingsView/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // find in project
+  await page.getByRole("tab", { name: "Find navigator" }).click();
+  await page.getByRole("searchbox", { name: "Find in project" }).fill("Airplane");
+  await expect(page.locator(".find-hit").first()).toBeVisible();
+  // filter files
+  await page.getByRole("tab", { name: "Project navigator" }).click();
+  await page.getByRole("searchbox", { name: "Filter files" }).fill("about");
+  await expect(nav.locator(".code-file")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
