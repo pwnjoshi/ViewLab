@@ -844,3 +844,6 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .lr-code.ce-hl { pointer-events: auto; }
 .ce-hl .br[data-mate] { cursor: pointer; border-radius: 3px; }
 .ce-hl .br.br-on { background: color-mix(in srgb, #ffd60a 32%, transparent); outline: 1px solid color-mix(in srgb, #ffd60a 75%, transparent); }
+
+/* Other uses of the identifier at the caret (Xcode-style). */
+.ce-occ { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, transparent); }

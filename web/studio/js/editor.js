@@ -19,7 +19,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   const st = {
     screenId: (project.navigation === "tabs" ? project.tabs[0]?.screenId : project.rootScreenId) ?? project.screens[0].id,
     selected: null,
-    view: "design",     // design | code
+    view: localStorage.getItem("webui.studio.view") === "design" ? "design" : "code", // code (default) | design
     mode: "select",     // select | interact
     inspTab: localStorage.getItem("webui.studio.inspTab") ?? "attributes",
     codeFile: null,
@@ -175,11 +175,11 @@ export function openEditor(app, project, { autorun = false } = {}) {
   function drawCanvas() {
     panes.classList.toggle("code-mode", st.view === "code");
     applyLayout(false);
-    viewSeg.replaceChildren(...[["design", "Design"], ["code", "Code"]].map(([k, l]) =>
+    viewSeg.replaceChildren(...[["code", "Code"], ["design", "Design"]].map(([k, l]) =>
       h("button", { "aria-pressed": String(st.view === k), text: l, onclick: () => {
         if (st.view === k) return;
         preview?.destroy(); preview = null;
-        st.view = k; drawCanvas();
+        st.view = k; localStorage.setItem("webui.studio.view", k); drawCanvas();
       } })));
     if (st.view === "code") {
       preview?.destroy(); preview = null;

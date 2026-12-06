@@ -149,3 +149,23 @@ test("matching brackets: hovering a bracket in lesson code lights its partner; t
   await ta.press("Home");
   await expect(page.locator(".ce-brmatch")).toHaveCount(0);
 });
+
+test("editor shortcuts: duplicate, move and re-indent lines; other uses of a name are marked", async ({ page }) => {
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  await ta.press("Control+a");
+  await ta.press("Delete");
+  await ta.evaluate((el) => { el.value = "let total = 1\nlet b = 2\nprint(total)"; el.dispatchEvent(new Event("input")); el.setSelectionRange(5, 5); });
+  await ta.focus();
+  await ta.press("ArrowRight"); // caret inside "total"
+  await expect(page.locator(".ce-occ")).toHaveCount(2);
+  await ta.press("Control+d");
+  await expect(ta).toHaveValue("let total = 1\nlet total = 1\nlet b = 2\nprint(total)");
+  await ta.press("Alt+ArrowDown");
+  await expect(ta).toHaveValue("let total = 1\nlet b = 2\nlet total = 1\nprint(total)");
+  await ta.evaluate((el) => { el.value = "struct A {\nvar x = 1\nfunc f() {\nprint(x)\n}\n}"; el.dispatchEvent(new Event("input")); el.setSelectionRange(0, 0); });
+  await ta.focus();
+  await ta.press("Control+i");
+  await expect(ta).toHaveValue("struct A {\n    var x = 1\n    func f() {\n        print(x)\n    }\n}");
+});

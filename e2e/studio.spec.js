@@ -5,6 +5,9 @@ test("a template opens in the editor, shows code and accepts a new component", a
   const errors = watchErrors(page);
   await page.goto("/studio/demo/settings");
   await expect(page).toHaveURL(/\/studio\/p\//);
+  // the editor opens on Code (the default); the library is in Design
+  await expect(page.getByRole("button", { name: "Code", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Design", exact: true }).click();
   const items = page.locator(".lib-item:not([disabled])");
   await expect(items.first()).toBeVisible();
   await items.first().click();

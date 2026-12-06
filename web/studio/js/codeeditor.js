@@ -168,6 +168,23 @@ export class CodeEditor {
         deco.append(h("div", { class: "ce-brmatch", style: { top: (line - 1) * this.lh + "px", left: 8 + col * this.cw + "px", width: this.cw + "px", height: this.lh + "px" } }));
       }
     }
+    // other uses of the identifier at the caret (or of the selected word), like Xcode
+    if (document.activeElement === this.ta) {
+      const a = this.ta.selectionStart, b = this.ta.selectionEnd;
+      let word = "";
+      if (a !== b) { const sel = text.slice(a, b); if (/^[A-Za-z_]\w*$/.test(sel)) word = sel; }
+      else { const l = text.slice(0, a).match(/[A-Za-z_]\w*$/)?.[0] ?? "", r = text.slice(a).match(/^\w*/)?.[0] ?? ""; word = /^[A-Za-z_]/.test(l + r) ? l + r : ""; }
+      if (word && !KW.has(word) && word.length > 1) {
+        const re = new RegExp(String.raw`\b${word}\b`, "g");
+        const hits = [...text.matchAll(re)];
+        if (hits.length > 1 && hits.length < 200) for (const m of hits) {
+          const ls = text.lastIndexOf("\n", m.index - 1) + 1;
+          const line = text.slice(0, ls).split("\n").length;
+          const col = text.slice(ls, m.index).replace(/\t/g, "    ").length;
+          deco.append(h("div", { class: "ce-occ", style: { top: (line - 1) * this.lh + "px", left: 8 + col * this.cw + "px", width: word.length * this.cw + "px", height: this.lh + "px" } }));
+        }
+      }
+    }
     this.deco.replaceChildren(deco);
     this.#layout();
   }
@@ -198,6 +215,57 @@ export class CodeEditor {
     try { ok = text ? document.execCommand("insertText", false, text) : document.execCommand("delete"); } catch { ok = false; }
     if (!ok) { ta.setRangeText(text, from, to, "end"); ta.dispatchEvent(new Event("input")); }
     if (selA !== null) ta.setSelectionRange(selA, selB ?? selA);
+  }
+  /** The whole lines the selection touches: [start, end) without the final newline. */
+  #lineSpan() {
+    const v = this.ta.value, a = this.ta.selectionStart;
+    let b = this.ta.selectionEnd;
+    if (b > a && v[b - 1] === "\n") b--;
+    return [this.#lineStart(a), this.#lineEnd(b)];
+  }
+  /** Moves the selected lines up (-1) or down (+1), keeping them selected. */
+  moveLines(dir) {
+    const v = this.ta.value, [s, e] = this.#lineSpan();
+    const a = this.ta.selectionStart - s, b = this.ta.selectionEnd - s;
+    const block = v.slice(s, e);
+    if (dir < 0) {
+      if (s === 0) return;
+      const ps = this.#lineStart(s - 1), prev = v.slice(ps, s - 1);
+      this.#replace(ps, e, block + "\n" + prev, ps + a, ps + b);
+    } else {
+      if (e >= v.length) return;
+      const ne = this.#lineEnd(e + 1), next = v.slice(e + 1, ne);
+      const at = s + next.length + 1;
+      this.#replace(s, ne, next + "\n" + block, at + a, at + b);
+    }
+  }
+  /** Copies the selected lines below themselves (Xcode ⌘D on a line). */
+  duplicateLines() {
+    const v = this.ta.value, [s, e] = this.#lineSpan();
+    const a = this.ta.selectionStart, b = this.ta.selectionEnd, block = v.slice(s, e), d = block.length + 1;
+    this.#replace(e, e, "\n" + block, a + d, b + d);
+  }
+  /** Re-indents the selected lines (or the whole file when nothing is selected) from the brackets, like Xcode ⌃I. */
+  reindent() {
+    const v = this.ta.value;
+    const whole = this.ta.selectionStart === this.ta.selectionEnd;
+    const [s, e] = whole ? [0, v.length] : this.#lineSpan();
+    // depth at the first line comes from the brackets before it
+    let depth = 0;
+    const count = (line) => { const t = line.replace(/"(?:\\.|[^"\\])*"/g, "").replace(/\/\/.*$/, ""); return (t.match(/[{([]/g)?.length ?? 0) - (t.match(/[})\]]/g)?.length ?? 0); };
+    for (const line of v.slice(0, s).split("\n").slice(0, -1)) depth += count(line);
+    depth = Math.max(0, depth);
+    const out = v.slice(s, e).split("\n").map((line) => {
+      const t = line.trim();
+      if (!t) return "";
+      const lead = t.match(/^[})\]]+/)?.[0].length ?? 0;
+      const isCase = /^(case\b|default\s*:)/.test(t);
+      const d = Math.max(0, depth - lead - (isCase ? 1 : 0));
+      depth = Math.max(0, depth + count(t));
+      return UNIT.repeat(d) + t;
+    }).join("\n");
+    if (out === v.slice(s, e)) return;
+    this.#replace(s, e, out, whole ? Math.min(this.ta.selectionStart, s + out.length) : s, whole ? null : s + out.length);
   }
   #lineStart(pos) { return this.ta.value.lastIndexOf("\n", pos - 1) + 1; }
   #lineEnd(pos) { const i = this.ta.value.indexOf("\n", pos); return i < 0 ? this.ta.value.length : i; }
@@ -280,6 +348,12 @@ export class CodeEditor {
     if (mod && e.key === "/") { e.preventDefault(); this.toggleComment(); return; }
     if (mod && e.key === "]") { e.preventDefault(); this.indent(); return; }
     if (mod && e.key === "[") { e.preventDefault(); this.outdent(); return; }
+    // Xcode: ⌥⌘[ / ⌥⌘] (and ⌥↑ / ⌥↓) move lines, ⌘D duplicates, ⌃I re-indents
+    if ((mod && e.altKey && (e.code === "BracketLeft" || e.code === "BracketRight")) || (e.altKey && !mod && (e.key === "ArrowUp" || e.key === "ArrowDown"))) {
+      e.preventDefault(); this.moveLines(e.code === "BracketLeft" || e.key === "ArrowUp" ? -1 : 1); return;
+    }
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") { e.preventDefault(); this.duplicateLines(); return; }
+    if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "i") { e.preventDefault(); this.reindent(); return; }
     if (e.key === "Tab" && !mod && !e.altKey) {
       e.preventDefault();
       const multi = v.slice(a, b).includes("\n");
