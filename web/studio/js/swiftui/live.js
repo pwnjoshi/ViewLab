@@ -10,12 +10,21 @@
 //  - NavigationStack, sheets, alerts, TabView, List, Form, controls and the common modifiers are drawn here
 //    with the device styles in css/device.css; anything unknown is drawn as its children (or skipped).
 import { runSwift } from "../pg/runtime.js";
-import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict } from "../pg/values.js";
+import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict, SwiftError } from "../pg/values.js";
 import { h, icon } from "../icons.js";
 import { Preview } from "../render.js";
 import { makeProject } from "../model.js";
 
 // capitalized SwiftUI names that are values, not views
+// SwiftUI, Charts and MapKit names the preview knows (anything else called like a view is "Cannot find … in scope")
+const KNOWN_UI = new Set(("AngularGradient AsyncImage Button Canvas Capsule Chart Circle Color ColorPicker ContentUnavailableView ControlGroup DatePicker " +
+  "DisclosureGroup Divider EditButton Ellipse EllipticalGradient EmptyView ForEach Form Gauge GeometryReader Grid GridRow Group GroupBox HStack Image " +
+  "Label LabeledContent LazyHGrid LazyHStack LazyVGrid LazyVStack LinearGradient Link List Map Marker Annotation MapCircle Menu MultiDatePicker " +
+  "NavigationLink NavigationSplitView NavigationStack NavigationView OutlineGroup PasteButton Path Picker ProgressView RadialGradient Rectangle " +
+  "RoundedRectangle Scene ScrollView ScrollViewReader Section SecureField ShareLink Slider Spacer SpriteView Stepper Tab TabView Table TableColumn " +
+  "Text TextEditor TextField TimelineView Toggle ToolbarItem ToolbarItemGroup UnevenRoundedRectangle VStack VideoPlayer ViewThatFits Window " +
+  "WindowGroup ZStack Settings DocumentGroup AxisMarks AxisGridLine AxisTick AxisValueLabel StrokeStyle ContainerRelativeShape TupleView " +
+  "SignInWithAppleButton PhotosPicker ImageRenderer AnyView AnyShape Gradient Font Material Alert ConfirmationDialog").split(" "));
 const VALUE_TYPES = new Set(["Font", "Angle", "UUID", "Animation", "EdgeInsets", "CGSize", "CGPoint", "CGRect", "GridItem", "Locale",
   "URL", "Calendar", "Edge", "Alignment", "UnitPoint", "Gradient", "AnyTransition", "IndexSet", "ToolbarItemPlacement", "Visibility",
   "ColorScheme", "Axis", "Text.Case", "DateComponents", "TimeInterval", "PersistentIdentifier", "CharacterSet", "Measurement"]);
@@ -200,7 +209,7 @@ export class LiveSwiftUI {
         }
         return undefined;
       },
-      call(f, args) {
+      call(f, args, node) {
         if (f instanceof SSym) {
           const p = f.path, head = p[0];
           if (p.join(".") === "Binding" && !f.args) {
@@ -208,7 +217,13 @@ export class LiveSwiftUI {
             return new SBox(() => self.api.call(get), (nv) => self.api.call(set, [nv]));
           }
           if ((p.join(".") === "Binding.constant" || (p.length === 1 && p[0] === "constant" && !f.base)) && !f.args) { const v = args[0]?.v; return new SBox(() => v, () => {}); }
-          if (p.length === 1 && !f.args && !f.base && /^[A-Z]/.test(head) && !VALUE_TYPES.has(head)) return mkView(head, args);
+          if (p.length === 1 && !f.args && !f.base && /^[A-Z]/.test(head) && !VALUE_TYPES.has(head)) {
+            // a misspelt view (Buttosadsn) is an error, as in Xcode, not an empty box
+            if (!KNOWN_UI.has(head) && !/(Mark|Marks|Style|Shape|Gradient|Value|Label|Content|Item|Reader|Group|View|Button|Link|Picker|Field|Indicator)$/.test(head)) {
+              throw new SwiftError(`Cannot find '${head}' in scope`, node);
+            }
+            return mkView(head, args);
+          }
           const s = new SSym(p, args.map((a) => ({ label: a.label ?? null, v: a.v })));
           if (f.base) s.base = f.base;
           return s;

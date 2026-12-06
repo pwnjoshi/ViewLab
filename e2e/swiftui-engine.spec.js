@@ -7,6 +7,24 @@ import { watchErrors } from "./helpers.js";
 /** @type {{ name: string, code: string, steps?: any[], see: string[], notSee?: string[], error?: string }[]} */
 const CASES = [
   {
+    name: "a misspelt view is an error, not an empty box",
+    code: `struct ContentView: View {
+    var body: some View {
+        Buttosadsn("Flip it") { }
+    }
+}`,
+    see: [], error: "Cannot find 'Buttosadsn' in scope",
+  },
+  {
+    name: "a property declared twice is an error",
+    code: `struct ContentView: View {
+    @State private var isOn = false
+    @State private var isOn = true
+    var body: some View { Text("Hi") }
+}`,
+    see: [], error: "Invalid redeclaration of 'isOn'",
+  },
+  {
     name: "if / else in body follows @State",
     code: `struct ContentView: View {
     @State private var on = false

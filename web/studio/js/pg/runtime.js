@@ -419,6 +419,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         case "decl": {
           const name = m.pattern.name;
           if (!name) fail("Tuple patterns aren't supported for properties", m);
+          if (!fromExt && !m.static && (def.stored.some((s) => s.name === name) || def.computed.has(name))) fail(`Invalid redeclaration of '${name}'`, m);
           if (m.lazy && m.isLet) fail("'lazy' cannot be used on a let; use 'lazy var'", m);
           if (m.static) {
             if (m.get) def.statics.set(name, { computed: { get: mkFunc({ name, params: [], body: m.get, ret: m.type }, def.env, def, { isStatic: true }) }, isLet: true });

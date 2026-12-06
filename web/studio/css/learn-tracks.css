@@ -99,8 +99,17 @@
   .lr-pv-body { grid-template-columns: 1fr; }
   .lr-pv-side { border-left: 0; border-top: 1px solid var(--hairline); }
 }
-.lr-pv-ed { min-height: 160px; }
-.lr-pv-ed .ce { height: 100%; }
+/* the editor fills the row the phone sets (no empty band below the code); long code scrolls inside */
+.lr-pv-ed { position: relative; min-height: 220px; background: var(--bg-elevated, var(--bg)); }
+.lr-pv-ed .ce { position: absolute; inset: 0; height: auto; }
+.lr-pv-ed .ce-scroll { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-3) 45%, transparent) transparent; }
+.lr-pv-ed .ce-gutter { padding-bottom: 10px; }
+.lr-pv-side { align-content: center; }
+.lr-pv-phone { height: 500px; }
+@media (max-width: 760px) {
+  .lr-pv-ed { height: var(--fit, 320px); min-height: 0; }
+  .lr-pv-phone { height: 460px; }
+}
 .lr-pv-status { display: block; font-size: 12px; color: var(--text-3); }
 .lr-pv-status.ok::before { content: "● "; color: var(--success); }
 .lr-pv-status.err { color: var(--danger); text-align: left; }

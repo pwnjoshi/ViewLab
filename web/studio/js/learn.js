@@ -356,7 +356,8 @@ function appPreview(b, options = {}) {
     onLog: (t) => { logText = (logText + t).split("\n").slice(-40).join("\n"); log.textContent = logText; log.hidden = !logText.trim(); },
   });
   const holder = h("div", { class: "lr-pv-ed" });
-  const size = (text) => { holder.style.height = `${Math.min(640, text.split("\n").length * 20 + 24)}px`; };
+  // on phones the editor is as tall as its code; beside the phone it fills the row (no empty band)
+  const size = (text) => { holder.style.setProperty("--fit", `${Math.min(520, text.split("\n").length * 20 + 24)}px`); };
   const restart = (t, keepState = true) => { logText = ""; log.hidden = true; live.load(t, { keepState }); };
   let timer = 0;
   const ed = new CodeEditor({ value: original, label: "SwiftUI code", tailLines: 0, onChange: (t) => {
