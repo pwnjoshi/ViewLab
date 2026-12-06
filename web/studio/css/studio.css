@@ -838,3 +838,9 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .insp .insp-warn svg { width: 16px; height: 16px; flex: none; color: #ff9f0a; }
 .insp .data-table { display: grid; gap: 6px; }
 .insp .data-row { display: grid; grid-template-columns: 1fr 80px auto; gap: 6px; align-items: center; }
+
+/* Matching brackets: a box round the bracket at the caret and its partner (editor), or the hovered/clicked pair (read-only code). */
+.ce-brmatch { position: absolute; box-sizing: border-box; border-radius: 3px; background: color-mix(in srgb, #ffd60a 28%, transparent); outline: 1px solid color-mix(in srgb, #ffd60a 70%, transparent); }
+.lr-code.ce-hl { pointer-events: auto; }
+.ce-hl .br[data-mate] { cursor: pointer; border-radius: 3px; }
+.ce-hl .br.br-on { background: color-mix(in srgb, #ffd60a 32%, transparent); outline: 1px solid color-mix(in srgb, #ffd60a 75%, transparent); }

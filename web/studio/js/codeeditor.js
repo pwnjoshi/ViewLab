@@ -34,7 +34,8 @@ export class CodeEditor {
     this.ta.addEventListener("click", () => { this.closeCompletions(); this.mark = null; this.#cursorMoved(); });
     this.ta.addEventListener("keyup", (e) => { if (/^(Arrow|Home|End|Page)/.test(e.key)) this.#cursorMoved(); });
     this.ta.addEventListener("select", () => this.#cursorMoved());
-    this.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== this.ta) this.closeCompletions(); }, 150));
+    this.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== this.ta) this.closeCompletions(); this.render(); }, 150));
+    this.ta.addEventListener("focus", () => this.render());
     this.ta.addEventListener("scroll", () => { this.ta.scrollTop = 0; this.ta.scrollLeft = 0; }); // the outer scroller does the scrolling
     this.ro = new ResizeObserver(() => this.#layout());
     this.ro.observe(this.scroller);
@@ -155,6 +156,17 @@ export class CodeEditor {
       const first = ds.find((d) => d.severity === "error") ?? ds[0];
       deco.append(h("div", { class: `ce-msg ${sev}`, style: { top: top + 1 + "px", left: 8 + (lines[n - 1].length + 3) * this.cw + "px", height: this.lh - 2 + "px" },
         text: first.message + (ds.length > 1 ? `  (+${ds.length - 1})` : "") }));
+    }
+    // matching bracket (Xcode style): when the caret touches a bracket, box it and its partner
+    if (document.activeElement === this.ta && this.ta.selectionStart === this.ta.selectionEnd) {
+      const pairs = bracketPairs(text);
+      const at = bracketAtCaret(text, this.ta.selectionStart, pairs);
+      if (at >= 0) for (const i of [at, pairs.get(at)]) {
+        const ls = text.lastIndexOf("\n", i - 1) + 1;
+        const line = text.slice(0, ls).split("\n").length;
+        const col = text.slice(ls, i).replace(/\t/g, "    ").length;
+        deco.append(h("div", { class: "ce-brmatch", style: { top: (line - 1) * this.lh + "px", left: 8 + col * this.cw + "px", width: this.cw + "px", height: this.lh + "px" } }));
+      }
     }
     this.deco.replaceChildren(deco);
     this.#layout();
@@ -421,14 +433,50 @@ function fuzzy(s, q) {
   return i === q.length;
 }
 
-/** Swift highlighting into a <pre>; builds spans with textContent (no HTML parsing of the code). */
+const SWIFT_TOKENS = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?)|(<#[^#\n]*#>)|(@\w+|#\w+)|(\b\d+(?:\.\d+)?\b)|(\.[a-z][A-Za-z0-9_]*)|(\b[A-Za-z_]\w*\b)|([\s\S])/g;
+const OPEN = { "(": ")", "[": "]", "{": "}" }, CLOSE = { ")": "(", "]": "[", "}": "{" };
+
+/**
+ * Matching brackets in Swift code, ignoring those inside strings and comments.
+ * Returns a Map from each bracket's index to its partner's index (unmatched brackets are left out).
+ */
+export function bracketPairs(code) {
+  const pairs = new Map(), stack = [];
+  for (const m of code.matchAll(SWIFT_TOKENS)) {
+    const ch = m[8];
+    if (!ch) continue;
+    if (OPEN[ch]) stack.push([ch, m.index]);
+    else if (CLOSE[ch]) {
+      // pop to the nearest matching opener (a stray closer doesn't break the rest)
+      let k = stack.length - 1;
+      while (k >= 0 && stack[k][0] !== CLOSE[ch]) k--;
+      if (k < 0) continue;
+      const [, at] = stack[k];
+      stack.length = k;
+      pairs.set(at, m.index).set(m.index, at);
+    }
+  }
+  return pairs;
+}
+
+/** Index of the bracket the caret touches (just before it, else just after it, like Xcode), or -1. */
+export function bracketAtCaret(code, caret, pairs) {
+  if (pairs.has(caret - 1) && CLOSE[code[caret - 1]]) return caret - 1;
+  if (pairs.has(caret) && OPEN[code[caret]]) return caret;
+  if (pairs.has(caret - 1)) return caret - 1;
+  if (pairs.has(caret)) return caret;
+  return -1;
+}
+
+/** Swift highlighting into a <pre>; builds spans with textContent (no HTML parsing of the code).
+ *  Brackets get data-br/data-mate so hovering or clicking one lights up its partner. */
 export function highlightSwift(pre, code) {
-  const re = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?)|(<#[^#\n]*#>)|(@\w+|#\w+)|(\b\d+(?:\.\d+)?\b)|(\.[a-z][A-Za-z0-9_]*)|(\b[A-Za-z_]\w*\b)|([\s\S])/g;
+  const pairs = bracketPairs(code);
   const frag = document.createDocumentFragment();
   let buf = "";
   const flush = () => { if (buf) { frag.append(buf); buf = ""; } };
-  const span = (cls, t) => { flush(); const s = document.createElement("span"); s.className = cls; s.textContent = t; frag.append(s); };
-  for (const m of code.matchAll(re)) {
+  const span = (cls, t) => { flush(); const s = document.createElement("span"); s.className = cls; s.textContent = t; frag.append(s); return s; };
+  for (const m of code.matchAll(SWIFT_TOKENS)) {
     if (m[1]) span("c", m[1]);
     else if (m[2]) span("s", m[2]);
     else if (m[3]) span("ph", m[3]);
@@ -436,9 +484,27 @@ export function highlightSwift(pre, code) {
     else if (m[5]) span("n", m[5]);
     else if (m[6]) span("m", m[6]);
     else if (m[7]) { if (KW.has(m[7])) span("k", m[7]); else if (/^[A-Z]/.test(m[7])) span("t", m[7]); else buf += m[7]; }
+    else if (pairs.has(m.index)) { const b = span("br", m[8]); b.dataset.br = String(m.index); b.dataset.mate = String(pairs.get(m.index)); }
     else buf += m[8];
   }
   flush();
   frag.append("\n"); // keep the last empty line's height
   pre.replaceChildren(frag);
+}
+
+// Read-only code (lessons, exam review, traps): hover or click a bracket to see its partner.
+let lit = [];
+function lightPair(target) {
+  for (const el of lit) el.classList.remove("br-on");
+  lit = [];
+  const b = target instanceof Element ? target.closest(".br[data-mate]") : null;
+  const pre = b?.closest("pre");
+  if (!b || !pre || pre.closest(".ce")) return; // the editor draws its own match
+  const mate = pre.querySelector(`.br[data-br="${b.getAttribute("data-mate")}"]`);
+  lit = mate ? [b, mate] : [b];
+  for (const el of lit) el.classList.add("br-on");
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("mouseover", (e) => lightPair(e.target));
+  document.addEventListener("click", (e) => lightPair(e.target));
 }

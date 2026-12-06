@@ -128,3 +128,24 @@ struct ContentView: View {
   await expect(phone).toContainText("Switched ON");
   expect(errors).toEqual([]);
 });
+
+test("matching brackets: hovering a bracket in lesson code lights its partner; the editor boxes the pair at the caret", async ({ page }) => {
+  await page.goto("/studio/learn/s1");
+  const pre = page.locator("pre.lr-code").filter({ has: page.locator(".br[data-mate]") }).first();
+  await pre.scrollIntoViewIfNeeded();
+  const open = pre.locator(".br[data-mate]").first();
+  await open.hover();
+  await expect(pre.locator(".br.br-on")).toHaveCount(2);
+  const mate = await open.getAttribute("data-mate");
+  await expect(pre.locator(`.br[data-br="${mate}"]`)).toHaveClass(/br-on/);
+
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  await ta.press("Control+a");
+  await ta.press("Delete");
+  await ta.pressSequentially("let a = [1, (2 + 3)]");
+  await expect(page.locator(".ce-brmatch")).toHaveCount(2); // caret after the final ]
+  await ta.press("Home");
+  await expect(page.locator(".ce-brmatch")).toHaveCount(0);
+});
