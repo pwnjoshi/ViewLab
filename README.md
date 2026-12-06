@@ -2,6 +2,8 @@
 
 **Build and learn iPhone apps in your browser. No Mac needed.**
 
+**Try it: <https://viewlab.pawanjoshi.dev>**
+
 [![CI](https://github.com/pwnjoshi/ViewLab/actions/workflows/ci.yml/badge.svg)](https://github.com/pwnjoshi/ViewLab/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 

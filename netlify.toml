@@ -22,3 +22,10 @@
   for = "/manifest.webmanifest"
   [headers.values]
     Content-Type = "application/manifest+json"
+
+# The address Google should index. Visits to the Netlify subdomain go to it (status 301, path kept).
+[[redirects]]
+  from = "https://iosviewlab.netlify.app/*"
+  to = "https://viewlab.pawanjoshi.dev/:splat"
+  status = 301
+  force = true

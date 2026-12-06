@@ -76,7 +76,7 @@ writeFileSync(join(out, "demo.html"), html.replace(from, "./vendor/browser_wasi_
 const lessonPages = await buildSeo(out);
 for (const page of ["index.html", "studio.html"]) {
   const p = join(out, page);
-  writeFileSync(p, readFileSync(p, "utf8").replaceAll("https://iosviewlab.netlify.app", SITE));
+  writeFileSync(p, readFileSync(p, "utf8").replaceAll("https://viewlab.pawanjoshi.dev", SITE));
 }
 console.log(`SEO: ${lessonPages} lesson pages, sitemap and robots.txt for ${SITE}`);
 

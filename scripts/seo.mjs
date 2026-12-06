@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const SITE = (process.env.SITE_URL ?? "https://iosviewlab.netlify.app").replace(/\/$/, "");
+export const SITE = (process.env.SITE_URL ?? "https://viewlab.pawanjoshi.dev").replace(/\/$/, "");
 
 /** Lesson modules are ES modules inside web/ (a CommonJS package), so load a copy marked as ESM. */
 async function loadSessions() {

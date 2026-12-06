@@ -245,7 +245,7 @@ because `/studio` is also the name of the scripts folder. GitHub Pages can't be 
 
 Search engines: the app's `#/learn/...` routes can't be indexed, so `npm run package` also writes a static,
 readable page per lesson (`/learn/<id>/`), a course index (`/learn/`), `sitemap.xml` and `robots.txt`
-(`scripts/seo.mjs`). Canonical and share links use `SITE_URL` (default `https://iosviewlab.netlify.app`); when
+(`scripts/seo.mjs`). Canonical and share links use `SITE_URL` (default `https://viewlab.pawanjoshi.dev`); when
 the site moves to a custom domain, set `SITE_URL` in Netlify's environment variables and in that one default.
 `node scripts/screenshots.mjs` refreshes the README screenshots and `web/og-image.png` (the share image).
 
