@@ -1,0 +1,44 @@
+# Builds framework/ (Swift → WebAssembly) in the cloud, so no local Swift install is needed.
+# Push this repository to GitHub; every push touching framework/ produces a "webui-dist" artifact
+# (Actions tab → the run → Artifacts). Unzip it into web/dist.
+name: Build Wasm runtime
+
+on:
+  push:
+    paths: ["framework/**", "scripts/**", ".github/workflows/build-wasm.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    env:
+      SWIFT_VERSION: "6.4.3"
+      WASM_SDK_URL: https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz
+      WASM_SDK_SHA256: 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Swift ${{ env.SWIFT_VERSION }} (must match the Wasm SDK exactly)
+        run: |
+          apt-get update -q && apt-get install -y -q curl xz-utils binaryen brotli nodejs
+          curl -fsSL "https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz" -o swift.tgz
+          mkdir -p /opt/swift && tar -xzf swift.tgz -C /opt/swift --strip-components=1
+          echo "/opt/swift/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Install the Swift SDK for WebAssembly
+        run: |
+          swift --version
+          swift sdk install "$WASM_SDK_URL" --checksum "$WASM_SDK_SHA256"
+          swift sdk list
+
+      - name: Build
+        run: bash scripts/build.sh
+        env:
+          WEBUI_BUILD_DIR: ${{ runner.temp }}/webui-build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: web/dist
+          if-no-files-found: error

@@ -1,0 +1,958 @@
+// The project editor: screens + outline + library | canvas / code | inspector.
+import { h, icon } from "./icons.js";
+import { CATALOG, GROUPS, customViewName, versionLess, DEVICES, clone, findComponent, makeComponent, makeScreen, screenById, swiftTypeName, uid, walk } from "./model.js";
+import { History } from "./store.js";
+import { Preview, PreviewGroup } from "./render.js";
+import { generate, typeNames } from "./codegen.js";
+import { componentInspector, screenInspector, appInspector } from "./inspector.js";
+import { appIcon, confirmSheet, fullscreenButton, menu, getTheme, setTheme, themeIcon, toast } from "./ui.js";
+import { exportProjectFile, exportSource, runOnPhone, shareLink, syncLive } from "./share.js";
+import { zip, download } from "./zip.js";
+import { parseScreen, carryIds } from "./swiftparse.js";
+import { CodeEditor } from "./codeeditor.js";
+import { VIEWS, MODIFIERS, VALUES, KEYWORDS } from "./swiftapi.js";
+import { fileInspector, historyInspector, quickHelp } from "./inspectors.js";
+import { captureScreen, screenshotName } from "./screenshot.js";
+
+export function openEditor(app, project, { autorun = false } = {}) {
+  const hist = new History(project, () => {});
+  const st = {
+    screenId: (project.navigation === "tabs" ? project.tabs[0]?.screenId : project.rootScreenId) ?? project.screens[0].id,
+    selected: null,
+    view: "design",     // design | code
+    mode: "select",     // select | interact
+    inspTab: localStorage.getItem("webui.studio.inspTab") ?? "attributes",
+    codeFile: null,
+  };
+  const P = () => hist.project;
+  const screen = () => screenById(P(), st.screenId) ?? P().screens[0];
+
+  /** All edits go through here. opts.rerender refreshes the inspector (structural changes). */
+  function edit(fn, label = "edit", opts = {}) {
+    // A design edit to a screen that has hand-written code regenerates that screen's code from the
+    // design (the Code editor and the canvas must agree). Undo brings the hand-written code back.
+    const regenerated = [];
+    hist.commit((p) => {
+      const key = (s) => JSON.stringify({ ...s, source: null });
+      const before = new Map(p.screens.filter((s) => s.source != null).map((s) => [s.id, key(s)]));
+      fn(p);
+      for (const s of p.screens) {
+        if (!before.has(s.id) || before.get(s.id) === key(s)) continue;
+        // only worth a warning when the hand-written code had parts the design can't hold
+        if (parseScreen(s.source, { screen: s, project: p }).diags.some((d) => d.severity !== "info" && !d.availability)) regenerated.push(s.name);
+        s.source = null;
+      }
+    }, label);
+    if (regenerated.length) toast(`${regenerated[0]}.swift was rewritten from the design, dropping code the preview doesn't support. Use Undo to get it back.`);
+    refresh({ inspector: !!opts.rerender });
+  }
+
+  // ---------- layout ----------
+  const left = h("aside", { class: "panel glass left" });
+  const right = h("aside", { class: "panel glass right" });
+  const canvas = h("section", { class: "canvas glass" });
+  const stage = h("div", { class: "canvas-stage" });
+  const crumb = h("div", { class: "crumb glass" });
+  const titleInput = h("input", { class: "title-input", value: project.name, maxLength: 60, "aria-label": "Project name",
+    oninput: (e) => edit((p) => { p.name = e.target.value || "Untitled"; }, "name"),
+    onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); } });
+  const iconSlot = h("span", {});
+  const undoBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Undo (Ctrl+Z)", "aria-label": "Undo", onclick: () => { hist.undo(); afterHistory(); } }, icon("arrow.uturn.backward"));
+  const redoBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Redo (Ctrl+Shift+Z)", "aria-label": "Redo", onclick: () => { hist.redo(); afterHistory(); } }, icon("arrow.uturn.forward"));
+  const viewSeg = h("div", { class: "segmented", role: "group", "aria-label": "View" });
+  const modeSeg = h("div", { class: "segmented", role: "group", "aria-label": "Canvas mode" });
+  const themeBtn = h("button", { class: "btn btn-ghost", title: "Light or dark: the Studio and the iPhone preview", "aria-label": "Appearance",
+    onclick: () => appearanceMenu() });
+  const drawThemeBtn = () => themeBtn.replaceChildren(icon(themeIcon()), h("span", { class: "hide-md", text: "Appearance" }));
+  drawThemeBtn();
+  const isDrawer = () => matchMedia("(max-width: 860px)").matches;
+  const navBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Show or hide the navigator (Ctrl+0)", "aria-label": "Navigator",
+    onclick: () => { if (isDrawer()) toggleDrawer(left); else { lay.left = !lay.left; applyLayout(); } } }, icon("sidebar.left"));
+  const inspBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Show or hide the inspector (Ctrl+Alt+0)", "aria-label": "Inspector",
+    onclick: () => { if (isDrawer()) toggleDrawer(right); else { lay.right = !lay.right; applyLayout(); } } }, icon("sidebar.right"));
+  const exportBtn = h("button", { class: "btn", onclick: () => exportMenu(exportBtn) }, icon("square.and.arrow.up"), h("span", { class: "hide-sm", text: "Export" }));
+
+  const runBtn = h("button", { class: "btn btn-icon run-btn", title: "Run in the Simulator (Ctrl+R)", "aria-label": "Run", onclick: () => run() }, icon("play.fill"));
+  const stopBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Stop (Ctrl+.)", "aria-label": "Stop", disabled: true, onclick: () => stop() }, icon("stop.fill"));
+  const activity = h("div", { class: "activity hide-md" });
+  const bar = h("header", { class: "bar glass" },
+    h("a", { class: "btn btn-icon btn-ghost", href: "#/", title: "All projects", "aria-label": "All projects", onclick: () => hist.flush() }, icon("chevron.left")),
+    navBtn,
+    iconSlot, titleInput,
+    h("div", { class: "sep hide-sm" }), runBtn, stopBtn, activity,
+    h("div", { class: "sep hide-sm" }), undoBtn, redoBtn,
+    h("div", { class: "grow" }),
+    viewSeg,
+    h("div", { class: "grow" }),
+    themeBtn,
+    fullscreenButton(),
+    h("button", { class: "btn hide-sm", onclick: () => runOnPhone(P()) }, icon("iphone"), "Run on iPhone"),
+    exportBtn,
+    inspBtn);
+
+  const panes = h("div", { class: "panes" }, left, canvas, right);
+  const root = h("div", { class: "editor" }, bar, panes);
+  app.replaceChildren(root);
+
+  function toggleDrawer(el) { el.classList.toggle("open"); }
+
+  // ---------- panel layout: hide / show and drag-to-resize (remembered across sessions) ----------
+  const LAYOUT_KEY = "webui.studio.layout";
+  const LAYOUT_DEFAULT = { left: true, right: true, lw: innerWidth < 1100 ? 250 : 290, rw: innerWidth < 1100 ? 290 : 330, fw: 190, cw: 0 };
+  const lay = { ...LAYOUT_DEFAULT };
+  try { Object.assign(lay, JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}")); } catch {}
+  function applyLayout(save = true) {
+    const codeMode = st.view === "code";
+    panes.classList.toggle("hide-left", !lay.left);
+    panes.classList.toggle("hide-right", !lay.right);
+    panes.style.setProperty("--lw", !lay.left || codeMode ? "0px" : `${lay.lw}px`);
+    panes.style.setProperty("--rw", lay.right ? `${lay.rw}px` : "0px");
+    panes.style.setProperty("--fw", lay.left ? `${lay.fw}px` : "0px");
+    panes.style.setProperty("--cw", lay.cw ? `${lay.cw}px` : "38%");
+    navBtn.setAttribute("aria-pressed", String(lay.left));
+    inspBtn.setAttribute("aria-pressed", String(lay.right));
+    if (save) localStorage.setItem(LAYOUT_KEY, JSON.stringify(lay));
+    requestAnimationFrame(() => preview?.fit?.());
+  }
+  /** A drag handle. `grow` is +1 when dragging right widens the panel, -1 when dragging left does. */
+  function resizer(key, grow, min, max, measure) {
+    const el = h("div", { class: "resizer", role: "separator", "aria-orientation": "vertical", title: "Drag to resize. Double-click to reset." });
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, w0 = lay[key] || measure?.() || LAYOUT_DEFAULT[key];
+      document.body.classList.add("resizing");
+      const move = (ev) => { lay[key] = Math.round(Math.max(min, Math.min(max(), w0 + grow * (ev.clientX - x0)))); applyLayout(false); };
+      const up = () => { el.removeEventListener("pointermove", move); document.body.classList.remove("resizing"); applyLayout(); };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up, { once: true });
+      el.addEventListener("pointercancel", up, { once: true });
+    });
+    el.addEventListener("dblclick", () => { lay[key] = LAYOUT_DEFAULT[key]; applyLayout(); });
+    return el;
+  }
+  const leftResizer = resizer("lw", 1, 200, () => Math.min(520, innerWidth * 0.4));
+  const rightResizer = resizer("rw", -1, 260, () => Math.min(560, innerWidth * 0.42));
+
+  function appearanceMenu() {
+    const studio = getTheme(), phone = P().appearance;
+    const item = (label, on, fn) => ({ label, icon: on ? "checkmark" : "blank", onClick: fn });
+    const heading = (label) => ({ label, icon: "blank", disabled: true, onClick: () => {} });
+    const m = menu(themeBtn, [
+      heading("Studio"),
+      item("System", studio === "system", () => { setTheme("system"); drawThemeBtn(); drawCanvasTools(); }),
+      item("Light", studio === "light", () => { setTheme("light"); drawThemeBtn(); }),
+      item("Dark", studio === "dark", () => { setTheme("dark"); drawThemeBtn(); }),
+      "-",
+      heading("iPhone preview"),
+      item("Light", phone === "light", () => setPhoneAppearance("light")),
+      item("Dark", phone === "dark", () => setPhoneAppearance("dark")),
+      item("Match system", phone === "system", () => setPhoneAppearance("system")),
+    ], { cls: "appearance-menu" });
+    m.querySelectorAll("button[disabled]").forEach((b) => b.classList.add("menu-heading"));
+  }
+  function setPhoneAppearance(a) {
+    if (P().appearance !== a) edit((p) => { p.appearance = a; }, "appearance", { rerender: true });
+    drawCanvasTools();
+  }
+  const phoneDark = () => P().appearance === "dark" || (P().appearance === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  function schemeBtn() {
+    const dark = phoneDark();
+    const label = dark ? "Preview in light mode" : "Preview in dark mode";
+    return h("button", { class: "btn btn-icon btn-sm glass scheme-btn", title: label, "aria-label": label,
+      onclick: () => setPhoneAppearance(dark ? "light" : "dark") }, icon(dark ? "sun.max" : "moon"));
+  }
+  function drawCanvasTools() {
+    if (st.view === "code") code?.drawBar?.();
+    else if (canvas.querySelector(".canvas-tools")) {
+      canvas.querySelector(".canvas-tools").replaceChildren(modeSeg, crumb, deviceSelect());
+      canvas.querySelector(".canvas-bottom")?.replaceWith(canvasBottomBar());
+    }
+  }
+
+  // ---------- canvas ----------
+  let preview = null;
+  function drawCanvas() {
+    panes.classList.toggle("code-mode", st.view === "code");
+    applyLayout(false);
+    viewSeg.replaceChildren(...[["design", "Design"], ["code", "Code"]].map(([k, l]) =>
+      h("button", { "aria-pressed": String(st.view === k), text: l, onclick: () => {
+        if (st.view === k) return;
+        preview?.destroy(); preview = null;
+        st.view = k; drawCanvas();
+      } })));
+    if (st.view === "code") {
+      preview?.destroy(); preview = null;
+      buildCodeView();
+      return;
+    }
+    code?.ed.destroy(); code = null;
+    modeSeg.replaceChildren(...[["select", "Select"], ["interact", "Interact"]].map(([k, l]) =>
+      h("button", { "aria-pressed": String(st.mode === k), title: k === "select" ? "Click views to edit them" : "Use the app: tap links, toggles and tabs",
+        text: l, onclick: () => { st.mode = k; preview?.setMode(k); drawCanvas(); } })));
+    if (!canvas.contains(stage)) {
+      canvas.replaceChildren(h("div", { class: "canvas-tools" }, modeSeg, crumb, deviceSelect()), stage, canvasBottomBar());
+    } else {
+      canvas.querySelector(".canvas-tools").replaceChildren(modeSeg, crumb, deviceSelect());
+      canvas.querySelector(".canvas-bottom").replaceWith(canvasBottomBar());
+    }
+    if (!preview) makePreview(stage);
+    drawCrumb();
+  }
+  function makePreview(host) {
+    const opts = {
+      mode: st.mode, maxScale: 1,
+      onScale: (sc) => { if (zoomLabel) zoomLabel.textContent = `${Math.round(sc * 100)}%`; },
+      onSelect: (id, screenId) => {
+        if (screenId !== st.screenId) { openScreen(screenId); }
+        select(id);
+      },
+      onNavigate: (screenId) => {
+        st.screenId = screenId; st.selected = null;
+        drawLeft(); drawRight(); drawCrumb();
+        if (st.view === "code") buildCodeView();
+      },
+    };
+    const vs = variantList();
+    preview = vs ? new PreviewGroup(host, P(), opts, vs)
+      : new Preview(host, P(), { ...opts, landscape: cv.landscape, zoom: cv.zoom });
+    preview.show(st.screenId);
+  }
+
+  // ---------- canvas options (like Xcode's canvas bar): device, orientation, color scheme, variants, zoom ----------
+  const CANVAS_KEY = "webui.studio.canvas";
+  const cv = { landscape: false, zoom: null, variants: "off" };
+  try { Object.assign(cv, JSON.parse(localStorage.getItem(CANVAS_KEY) ?? "{}")); } catch {}
+  const saveCv = () => localStorage.setItem(CANVAS_KEY, JSON.stringify(cv));
+  let zoomLabel = null;
+  const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.25, 1.5, 2];
+  function variantList() {
+    const dev = DEVICES[P().device] ?? DEVICES["iphone-16-pro"];
+    const base = { landscape: cv.landscape };
+    if (cv.variants === "scheme") return [{ label: "Light", ...base, appearance: "light" }, { label: "Dark", ...base, appearance: "dark" }];
+    if (cv.variants === "orientation") return [{ label: "Portrait", landscape: false }, { label: "Landscape", landscape: true }];
+    if (cv.variants === "devices") {
+      const keys = dev.family === "iPad" ? ["ipad-mini", "ipad-air-11", "ipad-pro-13"] : ["iphone-se", "iphone-16-pro", "iphone-16-pro-max"];
+      return keys.map((k) => ({ label: `${DEVICES[k].name} · ${DEVICES[k].inch}″`, ...base, device: k }));
+    }
+    return null;
+  }
+  function remakePreview() {
+    const host = st.view === "code" ? codeStage : stage;
+    if (!preview || (st.view === "code" && !st.showCanvas)) return;
+    preview.destroy(); preview = null;
+    makePreview(host);
+    preview.select(st.selected);
+  }
+  function deviceSelect() {
+    const groups = {};
+    for (const [k, d] of Object.entries(DEVICES)) (groups[d.family] ??= []).push(h("option", { value: k, selected: k === P().device, text: `${d.name}  ·  ${d.inch}″` }));
+    return h("select", { class: "select device-select", "aria-label": "Preview device", title: "Preview device",
+      onchange: (e) => { edit((p) => { p.device = e.target.value; }, "device"); if (cv.variants === "devices") remakePreview(); } },
+      ...Object.entries(groups).map(([fam, opts]) => h("optgroup", { label: fam }, ...opts)));
+  }
+  function canvasBottomBar() {
+    const btn = (ic, label, on, fn, extra = "") => h("button", { class: `btn btn-icon btn-sm btn-ghost ${extra}`, title: label, "aria-label": label,
+      "aria-pressed": on == null ? null : String(on), onclick: fn }, icon(ic));
+    const setZoom = (z) => { cv.zoom = z; saveCv(); if (preview?.setView) preview.setView({ zoom: z }); else remakePreview(); drawCanvasTools(); };
+    const cur = () => preview?.scale ?? 1;
+    zoomLabel = h("button", { class: "btn btn-sm btn-ghost zoom-label", title: cv.zoom ? "Zoom to fit" : "Actual size (100%)",
+      onclick: () => setZoom(cv.zoom ? null : 1), text: `${Math.round(cur() * 100)}%` });
+    const variants = h("button", { class: `btn btn-sm btn-ghost${cv.variants !== "off" ? " on" : ""}`, title: "Variants: show several previews side by side",
+      onclick: () => menu(variants, [
+        ["off", "Single preview"], ["scheme", "Color scheme (light and dark)"], ["devices", "Device sizes"], ["orientation", "Orientations"],
+      ].map(([k, l]) => ({ label: l, icon: cv.variants === k ? "checkmark" : "blank",
+        onClick: () => { cv.variants = k; saveCv(); remakePreview(); drawCanvasTools(); } })), { align: "left" }) },
+      icon("square.grid.2x2"), h("span", { text: "Variants" }));
+    const single = cv.variants === "off";
+    return h("div", { class: "canvas-bottom glass" },
+      btn(cv.landscape ? "rectangle" : "rectangle.portrait", cv.landscape ? "Rotate to portrait" : "Rotate to landscape", cv.landscape,
+        () => { cv.landscape = !cv.landscape; saveCv(); if (preview?.setView && single) preview.setView({ landscape: cv.landscape }); else remakePreview(); drawCanvasTools(); }),
+      schemeBtn(),
+      variants,
+      h("span", { class: "sep" }),
+      btn("minus", "Zoom out", null, () => setZoom(ZOOMS.slice().reverse().find((z) => z < cur() - 0.001) ?? ZOOMS[0]), single ? "" : "hidden-v"),
+      single ? zoomLabel : null,
+      btn("plus", "Zoom in", null, () => setZoom(ZOOMS.find((z) => z > cur() + 0.001) ?? ZOOMS[ZOOMS.length - 1]), single ? "" : "hidden-v"),
+      single ? btn("arrow.up.left.and.arrow.down.right", "Zoom to fit", !cv.zoom, () => setZoom(null)) : null);
+  }
+  function drawCrumb() {
+    const s = screen();
+    const c = st.selected && findComponent(s, st.selected)?.node;
+    crumb.textContent = c ? `${s.name} › ${CATALOG[c.type].name}` : s.name;
+  }
+
+  // ---------- code view: Xcode-style editor + live canvas ----------
+  // Screen files are editable: every change is parsed (debounced) and, when it parses, becomes the
+  // screen's design, so the canvas, outline and inspector follow the code. With errors the canvas keeps
+  // the last good preview ("Preview paused"). App, ContentView and Components are generated (read-only).
+  let code = null;
+  const codeStage = h("div", { class: "canvas-stage code-stage" });
+  st.showCanvas = localStorage.getItem("webui.studio.codeCanvas") !== "0";
+  const fileKeyFor = (screenId) => `${swiftTypeName(P().name) || "MyApp"}/Views/${typeNames(P()).get(screenId)}.swift`;
+  const screenOfFile = (f) => P().screens.find((s) => fileKeyFor(s.id) === f) ?? null;
+
+  function buildCodeView() {
+    const files = generate(P());
+    const names = Object.keys(files).filter((f) => f.endsWith(".swift"));
+    const mine = fileKeyFor(st.screenId);
+    if (!files[st.codeFile] || (screenOfFile(st.codeFile) && st.codeFile !== mine)) st.codeFile = mine;
+    const file = st.codeFile;
+    const fileScreen = screenOfFile(file);
+    const readOnly = !fileScreen;
+    code?.ed.destroy();
+
+    const ed = new CodeEditor({
+      value: files[file], readOnly, label: `${file.split("/").pop()} source`,
+      onChange: (text) => { clearTimeout(code.timer); code.status("typing"); code.timer = setTimeout(() => codeChanged(text), 260); },
+      onCursor: (line) => { clearTimeout(code.curTimer); code.curTimer = setTimeout(() => cursorAt(line), 120); },
+      completions: completionsFor,
+    });
+    const nav = h("nav", { class: "code-files", "aria-label": "Files" });
+    const issues = h("div", { class: "code-issues" });
+    const statusPill = h("div", { class: "code-status" });
+    const paused = h("div", { class: "code-paused glass", hidden: true });
+    const note = readOnly ? h("div", { class: "code-note" }, icon("info.circle"),
+      h("span", { text: file.endsWith("Components.swift")
+        ? "Shared helper views used by your screens. Generated by the Studio; read-only."
+        : "Generated from your app settings (name, navigation, tabs, accent). Change them in the App inspector on the right; this file updates itself." })) : null;
+    const canvasBtn = h("button", { class: "btn btn-sm glass", "aria-pressed": String(st.showCanvas), title: "Show or hide the live canvas",
+      onclick: () => { st.showCanvas = !st.showCanvas; localStorage.setItem("webui.studio.codeCanvas", st.showCanvas ? "1" : "0"); buildCodeView(); } },
+      icon("rectangle.righthalf.inset.filled"), h("span", { class: "hide-sm", text: "Canvas" }));
+    const resetBtn = fileScreen?.source != null ? h("button", { class: "btn btn-sm glass", title: "Throw away your code changes and regenerate this file from the design",
+      onclick: async () => {
+        if (!(await confirmSheet({ title: "Regenerate from design?", message: "Your typed code in this file is replaced by code generated from the screen's design. You can undo this.", confirm: "Regenerate", danger: false }))) return;
+        hist.commit((p) => { screenById(p, fileScreen.id).source = null; }, "regen");
+        refresh({ inspector: true }); buildCodeView();
+      } }, icon("arrow.clockwise"), h("span", { class: "hide-sm", text: "Regenerate" })) : null;
+    const tools = h("div", { class: "canvas-tools code-tools" },
+      h("div", { class: "crumb glass", text: file.split("/").slice(1).join(" › ") }),
+      h("div", { class: "hstack" }, resetBtn,
+        h("button", { class: "btn btn-sm glass", title: "Copy this file", onclick: async () => {
+          try { await navigator.clipboard.writeText(ed.value); toast("Copied to clipboard"); } catch { toast("Your browser blocked clipboard access"); }
+        } }, icon("doc.on.doc"), h("span", { class: "hide-sm", text: "Copy" })),
+        h("button", { class: "btn btn-sm glass", title: "Download the whole Xcode project source", onclick: () => exportSource(P()) }, icon("square.and.arrow.down"), h("span", { class: "hide-sm", text: ".zip" })),
+        canvasBtn));
+    const editorCol = h("div", { class: "code-editor-col" }, resizer("fw", 1, 140, () => 360), note, ed.el, issues);
+    const canvasBar = h("div", { class: "code-canvas-bar" });
+    const canvasCol = st.showCanvas ? h("div", { class: "code-canvas" },
+      resizer("cw", -1, 260, () => Math.max(300, canvas.clientWidth - 420), () => canvasCol.offsetWidth),
+      canvasBar, paused, codeStage) : null;
+    let bottom = null;
+    const drawBar = () => {
+      canvasBar.replaceChildren(statusPill, h("div", { class: "hstack" }, modeSeg, deviceSelect()));
+      if (canvasCol) { const b = canvasBottomBar(); bottom ? bottom.replaceWith(b) : canvasCol.append(b); bottom = b; }
+    };
+    drawBar();
+    canvas.replaceChildren(tools, h("div", { class: `code-ide${st.showCanvas ? "" : " no-canvas"}` }, nav, editorCol, canvasCol));
+
+    code = {
+      ed, file, fileScreen, nav, issues, paused, canvasCol, drawBar, timer: 0, curTimer: 0, lineMap: [], diags: [],
+      status(kind, n = 0) {
+        const map = { ok: ["checkmark.circle", "Live", "ok"], typing: ["ellipsis", "Updating…", "busy"], warn: ["exclamationmark.triangle", `Live · ${n} not previewed`, "warn"],
+          error: ["xmark.octagon", "Preview paused", "error"], empty: ["doc", "Empty file", "warn"], ro: ["checkmark.circle", "Live", "ok"] };
+        const [ic, label, cls] = map[kind];
+        statusPill.className = `code-status ${cls}`;
+        statusPill.replaceChildren(icon(ic), h("span", { text: label }));
+      },
+    };
+    drawModeSeg();
+    drawFileNav();
+    if (st.showCanvas) {
+      if (!preview) makePreview(codeStage);
+      else { preview.setProject(P()); preview.show(st.screenId); }
+      preview.select(st.selected);
+      requestAnimationFrame(() => preview?.fit?.());
+    }
+    analyze(ed.value, false);
+    if (st.selected) markSelected();
+  }
+
+  function drawModeSeg() {
+    modeSeg.replaceChildren(...[["select", "Select"], ["interact", "Interact"]].map(([k, l]) =>
+      h("button", { "aria-pressed": String(st.mode === k), title: k === "select" ? "Click views to find them in the code" : "Use the app: tap links, toggles and tabs",
+        text: l, onclick: () => { st.mode = k; preview?.setMode(k); drawModeSeg(); } })));
+  }
+
+  function drawFileNav() {
+    if (!code) return;
+    const files = Object.keys(generate(P())).filter((f) => f.endsWith(".swift"));
+    const group = (title, list) => list.length ? [h("div", { class: "code-group", text: title }), ...list.map((f) => {
+      const s = screenOfFile(f);
+      return h("button", { "aria-pressed": String(f === code.file), title: f, onclick: () => {
+        if (s) { st.codeFile = f; openScreen(s.id); } else { st.codeFile = f; buildCodeView(); }
+      } }, icon(s ? "iphone" : f.endsWith("App.swift") ? "app" : "doc"), h("span", { text: f.split("/").pop() }),
+      s?.source != null ? h("span", { class: "code-edited", title: "Edited by hand", text: "M" }) : null);
+    })] : [];
+    const views = files.filter((f) => screenOfFile(f));
+    const other = files.filter((f) => !screenOfFile(f));
+    code.nav.replaceChildren(...group("App", other.filter((f) => !f.includes("/Views/"))), ...group("Screens", views), ...group("Shared", other.filter((f) => f.includes("/Views/"))));
+  }
+
+  /** Parses the current file: diagnostics, issue list, line ↔ view map. Commits when `commit` is set. */
+  function analyze(text, commit) {
+    if (!code) return;
+    const s = code.fileScreen && screenById(P(), code.fileScreen.id);
+    if (!s) { code.ed.setDiagnostics([]); drawIssues([]); code.status("ro"); code.paused.hidden = true; return; }
+    // An empty file is an empty screen, not an error that keeps showing the old preview.
+    const empty = !text.trim();
+    const res = empty
+      ? { screen: { children: [], title: "", titleDisplay: s.titleDisplay, layout: s.layout, toolbar: [] }, typeName: null, lines: null,
+          diags: [{ severity: "warning", line: 1, col: 1, message: `The file is empty, so the screen shows nothing. ContentView still uses ${s.name}, so the exported Xcode project won't build until it's back. Undo (Ctrl+Z) or Regenerate restores it.` }] }
+      : parseScreen(text, { screen: s, project: P() });
+    const errors = res.diags.filter((d) => d.severity === "error");
+    code.canvasCol?.classList.toggle("stale", errors.length > 0);
+    if (res.screen) carryIds(s.children, res.screen.children);
+    if (res.screen) res.screen.toolbar.forEach((t, i) => { if (s.toolbar[i]) t.id = s.toolbar[i].id; });
+    code.diags = res.diags;
+    code.lineMap = [];
+    if (res.lines) for (const [c, [from, to]] of res.lines) if (c.id) code.lineMap.push({ id: c.id, from, to });
+    code.ed.setDiagnostics(res.diags);
+    drawIssues(res.diags);
+    code.paused.hidden = !errors.length;
+    if (errors.length) {
+      code.paused.replaceChildren(icon("xmark.octagon"), h("div", {},
+        h("b", { text: "Preview paused" }),
+        h("span", { text: `Line ${errors[0].line}: ${errors[0].message}` })));
+      code.paused.onclick = () => code.ed.goTo(errors[0].line, errors[0].col);
+    }
+    const nWarn = res.diags.filter((d) => d.severity === "warning").length;
+    code.status(errors.length ? "error" : empty ? "empty" : nWarn ? "warn" : "ok", nWarn);
+    if (!commit) return;
+    const renamed = res.typeName && res.typeName !== s.name && /^[A-Z][A-Za-z0-9_]*$/.test(res.typeName) && !P().screens.some((x) => x.id !== s.id && x.name === res.typeName);
+    hist.commit((p) => {
+      const sc = screenById(p, s.id);
+      sc.source = text;
+      if (!errors.length && res.screen) {
+        sc.children = res.screen.children;
+        sc.title = res.screen.title;
+        sc.titleDisplay = res.screen.titleDisplay;
+        sc.layout = res.screen.layout;
+        sc.toolbar = res.screen.toolbar;
+        if (renamed) sc.name = res.typeName;
+      }
+    }, "code");
+    if (renamed) { st.codeFile = fileKeyFor(s.id); code.file = st.codeFile; }
+    // refresh everything except the editor text (the editor is the source of truth right now)
+    const p = P();
+    undoBtn.disabled = !hist.canUndo; redoBtn.disabled = !hist.canRedo;
+    if (st.selected && !findComponent(screen(), st.selected)) st.selected = null;
+    if (preview) { preview.setProject(p); preview.select(st.selected); }
+    drawLeft(); drawRight(); drawCrumb(); drawFileNav();
+    syncLive(p);
+    sim?.update();
+  }
+  function codeChanged(text) { analyze(text, true); }
+  /** The project changed outside the editor (design edit, undo, app settings): show the new text. */
+  function updateCode() {
+    if (!code) return buildCodeView();
+    clearTimeout(code.timer);
+    const files = generate(P());
+    const want = code.fileScreen ? fileKeyFor(code.fileScreen.id) : code.file;
+    if (!files[want] || want !== code.file || (code.fileScreen && !screenById(P(), code.fileScreen.id))) { st.codeFile = want; return buildCodeView(); }
+    code.fileScreen = screenOfFile(code.file);
+    code.ed.setValue(files[code.file]);
+    analyze(code.ed.value, false);
+    drawFileNav();
+  }
+
+  function drawIssues(diags) {
+    const errs = diags.filter((d) => d.severity === "error").length, warns = diags.filter((d) => d.severity === "warning").length, infos = diags.length - errs - warns;
+    st.issuesOpen ??= true;
+    const head = h("button", { class: "code-issues-head", "aria-expanded": String(st.issuesOpen), onclick: () => { st.issuesOpen = !st.issuesOpen; drawIssues(code.diags); } },
+      icon(errs ? "xmark.octagon" : warns ? "exclamationmark.triangle" : infos ? "info.circle" : "checkmark.circle"),
+      h("span", { text: !diags.length ? "No issues" : [errs && `${errs} error${errs > 1 ? "s" : ""}`, warns && `${warns} warning${warns > 1 ? "s" : ""}`, infos && `${infos} note${infos > 1 ? "s" : ""}`].filter(Boolean).join(", ") }),
+      h("span", { class: "grow" }),
+      diags.length ? icon(st.issuesOpen ? "chevron.down" : "chevron.right") : null);
+    code.issues.className = `code-issues${errs ? " has-errors" : warns ? " has-warnings" : ""}`;
+    const list = st.issuesOpen && diags.length ? h("ul", { class: "code-issue-list" }, ...[...diags].sort((a, b) => a.line - b.line || a.col - b.col).map((d) =>
+      h("li", {}, h("button", { class: d.severity, onclick: () => code.ed.goTo(d.line, d.col) },
+        icon(d.severity === "error" ? "xmark.octagon" : d.severity === "info" ? "info.circle" : "exclamationmark.triangle"),
+        h("span", { class: "msg", text: d.message }), h("span", { class: "where", text: `Line ${d.line}` }))))) : null;
+    code.issues.replaceChildren(...[head, list].filter(Boolean));
+  }
+
+  /** Cursor moved in the editor → select the innermost view on that line (Xcode-like). */
+  function cursorAt(line) {
+    if (!code?.fileScreen) return;
+    const hits = code.lineMap.filter((x) => line >= x.from && line <= x.to).sort((a, b) => (a.to - a.from) - (b.to - b.from));
+    const id = hits[0]?.id ?? null;
+    if (id === st.selected) return;
+    st.selected = id;
+    preview?.select(id);
+    drawLeft(); drawRight(); drawCrumb();
+  }
+  function markSelected() {
+    if (!code) return;
+    const hit = code.lineMap.find((x) => x.id === st.selected);
+    code.ed.markLines(hit ? hit.from : null, hit?.to);
+  }
+
+  function completionsFor({ kind, text }) {
+    if (kind === "modifier") return MODIFIERS;
+    if (kind === "value") return VALUES;
+    const states = [...text.matchAll(/@State\s+(?:private\s+)?var\s+([A-Za-z_]\w*)/g)].map((m) => ({ kind: "state", label: m[1], insert: m[1], detail: "@State property in this view", type: "@State" }));
+    if (kind === "state") return states;
+    const screens = P().screens.map((s) => ({ kind: "type", label: typeNames(P()).get(s.id), insert: `${typeNames(P()).get(s.id)}()`, detail: `Screen “${s.title || s.name}” in this project`, type: "View" }));
+    return [...VIEWS, ...KEYWORDS, ...screens, ...states];
+  }
+  const screenName = () => typeNames(P()).get(screen().id);
+
+  // ---------- left: screens, outline, library ----------
+  function drawLeft() {
+    const p = P();
+    const s = screen();
+    const screens = h("ul", { class: "tree", "aria-label": "Screens" }, ...p.screens.map((x) => {
+      const isTab = p.navigation === "tabs" && p.tabs.find((t) => t.screenId === x.id);
+      const isRoot = p.navigation === "stack" && p.rootScreenId === x.id;
+      return h("li", {}, h("div", { class: `item${x.id === s.id ? " sel" : ""}`, tabindex: 0, role: "button",
+        onclick: () => openScreen(x.id), onkeydown: (e) => { if (e.key === "Enter") openScreen(x.id); } },
+        icon(isTab ? isTab.symbol : isRoot ? "house" : "iphone"),
+        h("span", { text: x.title || x.name }), h("span", { class: "sub", text: x.name }),
+        isTab ? h("span", { class: "badge", text: "Tab" }) : isRoot ? h("span", { class: "badge", text: "Root" }) : null));
+    }));
+    const outline = h("ul", { class: "tree", "aria-label": "Views on this screen" });
+    const addRows = (list, depth) => {
+      for (const c of list) {
+        const def = CATALOG[c.type];
+        const item = h("div", { class: `item${c.id === st.selected ? " sel" : ""}`, tabindex: 0, role: "treeitem", draggable: "true",
+          "aria-selected": String(c.id === st.selected), style: { paddingLeft: 6 + depth * 16 + "px" },
+          onclick: () => select(c.id), onkeydown: (e) => { if (e.key === "Enter") select(c.id); } },
+          icon(def.icon), h("span", { text: def.name }), h("span", { class: "sub", text: summary(c) }),
+          h("span", { class: "acts" },
+            h("button", { title: "Move up", "aria-label": "Move up", onclick: (e) => { e.stopPropagation(); move(c.id, -1); } }, icon("arrow.up")),
+            h("button", { title: "Move down", "aria-label": "Move down", onclick: (e) => { e.stopPropagation(); move(c.id, 1); } }, icon("arrow.down")),
+            h("button", { title: "Delete", "aria-label": "Delete", onclick: (e) => { e.stopPropagation(); remove(c.id); } }, icon("trash"))));
+        dnd(item, c);
+        outline.append(h("li", {}, item));
+        if (c.children) addRows(c.children, depth + 1);
+      }
+    };
+    addRows(s.children, 0);
+    if (!s.children.length) outline.append(h("li", { class: "muted tiny", style: { padding: "6px" }, text: "No views yet. Add one below." }));
+
+    const target = insertionTarget();
+    const library = h("div", { class: "library" }, ...GROUPS.flatMap((g) => {
+      const items = Object.entries(CATALOG).filter(([, def]) => def.group === g);
+      return items.length ? [h("div", { class: "lib-group", text: g }), ...items.map(([type, def]) => {
+        const ok = canInsert(type, target);
+        const newer = versionLess(p.deploymentTarget || "17.0", def.minOS);
+        return h("button", { class: "lib-item", disabled: !ok, title: ok ? `Add ${def.name} (iOS ${def.minOS}+)` : `${def.name} can't go here`,
+          onclick: () => add(type) }, icon(def.icon), def.name, newer ? h("span", { class: "lib-min", text: `iOS ${def.minOS}` }) : null);
+      })] : [];
+    }));
+
+    left.replaceChildren(h("div", { class: "panel-scroll" },
+      h("div", { class: "group-title" }, h("span", { text: "Screens" }),
+        h("button", { class: "btn btn-sm btn-ghost", onclick: addScreen, "aria-label": "Add screen" }, icon("plus"), "Add")),
+      screens,
+      h("div", { class: "group-title" }, h("span", { text: `Views in ${s.name}` }),
+        st.selected ? h("button", { class: "btn btn-sm btn-ghost", onclick: () => select(null), text: "Deselect" }) : null),
+      outline,
+      h("div", { class: "group-title" }, h("span", { text: "Library" }), h("span", { class: "tiny muted", style: { textTransform: "none", letterSpacing: 0 }, text: target.label })),
+      library), leftResizer);
+  }
+  const summary = (c) => {
+    const p = c.props;
+    if (c.type === "custom") return customViewName(p.code);
+    return p.text ?? p.title ?? p.label ?? p.header ?? p.placeholder ?? (p.symbol || "");
+  };
+
+  // ---------- right: inspector ----------
+  const INSPECTORS = [
+    ["file", "doc", "File inspector"], ["history", "clock", "History inspector"], ["help", "questionmark.circle", "Quick Help"],
+    ["attributes", "slider.horizontal.3", "Attributes inspector"], ["app", "app", "App settings"],
+  ];
+  function drawRight() {
+    if (!INSPECTORS.some(([k]) => k === st.inspTab)) st.inspTab = "attributes";
+    const seg = h("div", { class: "insp-bar", role: "tablist", "aria-label": "Inspectors" }, ...INSPECTORS.map(([k, ic, l]) =>
+      h("button", { role: "tab", "aria-selected": String(st.inspTab === k), title: l, "aria-label": l,
+        onclick: () => { st.inspTab = k; localStorage.setItem("webui.studio.inspTab", k); drawRight(); } }, icon(ic))));
+    let body;
+    const s = screen();
+    if (st.inspTab === "app") body = appInspector(P(), edit);
+    else if (st.inspTab === "history") body = historyInspector({ hist, goto: (steps) => {
+      for (let i = 0; i < Math.abs(steps); i++) steps < 0 ? hist.undo() : hist.redo();
+      afterHistory();
+    } });
+    else if (st.inspTab === "help") body = quickHelp({ node: st.selected && findComponent(s, st.selected)?.node, screen: s });
+    else if (st.inspTab === "file") {
+      const path = fileKeyFor(s.id), text = generate(P())[path] ?? "";
+      body = fileInspector({ project: P(), screen: s, path, text,
+        onOpenCode: () => { if (st.view !== "code") { preview?.destroy(); preview = null; st.view = "code"; st.codeFile = path; drawCanvas(); } },
+        onCopy: async () => { try { await navigator.clipboard.writeText(text); toast("Copied to clipboard"); } catch { toast("Your browser blocked clipboard access"); } },
+        onDownload: () => download(new Blob([text], { type: "text/x-swift" }), path.split("/").pop()) });
+    } else {
+      const hit = st.selected && findComponent(s, st.selected);
+      body = hit
+        ? componentInspector(P(), s, hit.node, edit, { duplicate: () => duplicate(hit.node.id), remove: () => remove(hit.node.id), newDestination })
+        : screenInspector(P(), s, edit, { duplicateScreen, deleteScreen });
+    }
+    right.replaceChildren(seg, h("div", { class: "panel-scroll" }, body), rightResizer);
+  }
+
+  // ---------- operations ----------
+  function insertionTarget() {
+    const s = screen();
+    const hit = st.selected && findComponent(s, st.selected);
+    if (hit && CATALOG[hit.node.type].container) return { list: hit.node.children, index: hit.node.children.length, parent: hit.node, label: `into ${CATALOG[hit.node.type].name}` };
+    if (hit) return { list: hit.list, index: hit.list.indexOf(hit.node) + 1, parent: hit.parent, label: "after selection" };
+    return { list: s.children, index: s.children.length, parent: null, label: `into ${s.name}` };
+  }
+  function canInsert(type, target) {
+    if (type === "section") return target.parent === null || target.parent.type === "list"; // top level, or in a List
+    if (CATALOG[type].onlyIn) return target.parent?.type === CATALOG[type].onlyIn; // GridRow only in a Grid
+    if (target.parent?.type === "section" && type === "spacer") return false;
+    return true;
+  }
+  function locate(p, id) { return findComponent(screenById(p, st.screenId), id); }
+
+  function add(type) {
+    const t = insertionTarget();
+    if (!canInsert(type, t)) return;
+    const c = makeComponent(type);
+    // sensible defaults for a fresh control: a unique @State name per screen
+    if (CATALOG[type].state) {
+      const used = new Set(); walk(screen().children, (x) => { if (x.props.binding) used.add(x.props.binding); });
+      let b = c.props.binding, i = 2; while (used.has(b)) b = c.props.binding + i++;
+      c.props.binding = b;
+    }
+    // t.list is a live array inside the project, which edit() mutates in place.
+    edit(() => { t.list.splice(Math.min(t.index, t.list.length), 0, c); }, "add", { rerender: true });
+    select(c.id);
+    toast(`Added ${CATALOG[type].name}`);
+  }
+
+  function remove(id) {
+    edit((p) => { const hit = locate(p, id); hit?.list.splice(hit.list.indexOf(hit.node), 1); }, "remove", { rerender: true });
+    if (st.selected === id) select(null);
+  }
+  function duplicate(id) {
+    let copyId = null;
+    edit((p) => {
+      const hit = locate(p, id);
+      const copy = clone(hit.node);
+      const reid = (c) => { c.id = uid("c"); c.children?.forEach(reid); };
+      reid(copy);
+      copyId = copy.id;
+      hit.list.splice(hit.list.indexOf(hit.node) + 1, 0, copy);
+    }, "duplicate", { rerender: true });
+    select(copyId);
+  }
+  function move(id, d) {
+    edit((p) => {
+      const hit = locate(p, id);
+      const i = hit.list.indexOf(hit.node), j = i + d;
+      if (j < 0 || j >= hit.list.length) return;
+      hit.list.splice(i, 1); hit.list.splice(j, 0, hit.node);
+    }, "move", { rerender: true });
+  }
+
+  // drag-and-drop in the outline: drop on a container = put inside, on anything else = put before
+  let dragId = null;
+  function dnd(item, c) {
+    item.addEventListener("dragstart", (e) => { dragId = c.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.id); });
+    item.addEventListener("dragend", () => { dragId = null; });
+    item.addEventListener("dragover", (e) => {
+      if (!dragId || dragId === c.id) return;
+      e.preventDefault();
+      item.classList.toggle("drop-inside", !!CATALOG[c.type].container);
+      item.classList.toggle("drop-before", !CATALOG[c.type].container);
+    });
+    item.addEventListener("dragleave", () => item.classList.remove("drop-inside", "drop-before"));
+    item.addEventListener("drop", (e) => {
+      e.preventDefault();
+      item.classList.remove("drop-inside", "drop-before");
+      const from = dragId; dragId = null;
+      if (!from || from === c.id) return;
+      const s = screen();
+      const dragged = findComponent(s, from)?.node;
+      if (!dragged) return;
+      let inside = false; walk([dragged], (x) => { if (x.id === c.id) inside = true; });
+      if (inside) { toast("Can't move a view into itself"); return; }
+      const into = !!CATALOG[c.type].container;
+      if (dragged.type === "section" && (into || findComponent(s, c.id).parent)) { toast("Sections stay at the top level"); return; }
+      edit((p) => {
+        const sc = screenById(p, st.screenId);
+        const src = findComponent(sc, from);
+        src.list.splice(src.list.indexOf(src.node), 1);
+        const dst = findComponent(sc, c.id);
+        if (into) dst.node.children.push(src.node);
+        else dst.list.splice(dst.list.indexOf(dst.node), 0, src.node);
+      }, "move", { rerender: true });
+    });
+  }
+
+  function addScreen() {
+    let n = 2; const names = new Set(P().screens.map((s) => s.name));
+    while (names.has(`Screen${n}View`)) n++;
+    const s = makeScreen(`Screen${n}View`, `Screen ${n}`, "list");
+    s.titleDisplay = "inline";
+    edit((p) => { p.screens.push(s); }, "screen", { rerender: true });
+    openScreen(s.id);
+    toast("Screen added. Link to it with a Navigation Link, a button or a tab.");
+    return s;
+  }
+  function newDestination(c) {
+    const s = addScreen();
+    const fromScreen = [...P().screens].find((x) => findComponent(x, c.id));
+    edit((p) => {
+      const sc = screenById(p, fromScreen.id);
+      const hit = findComponent(sc, c.id);
+      hit.node.props.target = s.id;
+      if (hit.node.type === "button") hit.node.props.action = "navigate";
+      screenById(p, s.id).title = hit.node.props.title || hit.node.props.label || s.title;
+    }, "dest", { rerender: true });
+  }
+  function duplicateScreen() {
+    const src = screen();
+    const copy = clone(src);
+    copy.id = uid("s"); copy.name = swiftTypeName(src.name.replace(/View$/, "") + "Copy") + "View";
+    const reid = (c) => { c.id = uid("c"); c.children?.forEach(reid); };
+    copy.children.forEach(reid);
+    copy.toolbar.forEach((t) => { t.id = uid("t"); });
+    edit((p) => { p.screens.push(copy); }, "screen", { rerender: true });
+    openScreen(copy.id);
+  }
+  async function deleteScreen() {
+    const s = screen();
+    if (P().screens.length < 2) return;
+    if (!(await confirmSheet({ title: `Delete ${s.name}?`, message: "Links and tabs that open this screen will be cleared. You can undo this." }))) return;
+    edit((p) => {
+      p.screens = p.screens.filter((x) => x.id !== s.id);
+      if (p.rootScreenId === s.id) p.rootScreenId = p.screens[0].id;
+      p.tabs = p.tabs.filter((t) => t.screenId !== s.id);
+      if (p.navigation === "tabs" && !p.tabs.length) p.navigation = "stack";
+      for (const sc of p.screens) {
+        walk(sc.children, (c) => { if (c.props.target === s.id) c.props.target = ""; });
+        sc.toolbar.forEach((t) => { if (t.target === s.id) t.target = ""; });
+      }
+    }, "screen", { rerender: true });
+    openScreen(P().navigation === "tabs" ? P().tabs[0].screenId : P().rootScreenId);
+  }
+
+  function openScreen(id) {
+    st.screenId = id;
+    st.selected = null;
+    preview?.show(id);
+    drawLeft(); drawRight(); drawCrumb();
+    if (st.view === "code") buildCodeView();
+  }
+
+  function select(id) {
+    st.selected = id;
+    if (st.inspTab === "app" && id) st.inspTab = "attributes";
+    preview?.select(id);
+    drawLeft(); drawRight(); drawCrumb();
+    if (st.view === "code") markSelected();
+    if (id && innerWidth <= 860 && st.view !== "code") right.classList.add("open");
+  }
+
+  function exportMenu(anchor) {
+    menu(anchor, [
+      { label: "Export Project (.webui)", icon: "doc", onClick: () => exportProjectFile(P()) },
+      { label: "Export SwiftUI Source (.zip)", icon: "chevron.left.forwardslash.chevron.right", onClick: () => exportSource(P()) },
+      { label: "Export Current Screen (.swift)", icon: "doc.on.doc", onClick: () => {
+        const files = generate(P());
+        const key = Object.keys(files).find((f) => f.endsWith(`/Views/${screenName()}.swift`));
+        download(new Blob([files[key]], { type: "text/plain" }), key.split("/").pop());
+      } },
+      "-",
+      { label: "Run on iPhone…", icon: "iphone", onClick: () => runOnPhone(P()) },
+      { label: "Copy Share Link", icon: "link", onClick: async () => {
+        try { await navigator.clipboard.writeText(await shareLink(P())); toast("Share link copied"); } catch { toast("Your browser blocked clipboard access"); }
+      } },
+      { label: "Download Everything (.zip)", icon: "tray.and.arrow.down", onClick: () => {
+        const files = generate(P());
+        files[`${swiftTypeName(P().name)}.webui`] = JSON.stringify(P(), null, 2);
+        download(zip(files), `${swiftTypeName(P().name)}-SwiftUI.zip`);
+      } },
+    ]);
+  }
+
+  // ---------- refresh ----------
+  function refresh({ inspector = false } = {}) {
+    const p = P();
+    undoBtn.disabled = !hist.canUndo;
+    redoBtn.disabled = !hist.canRedo;
+    iconSlot.replaceChildren(appIcon(p, 30));
+    if (document.activeElement !== titleInput) titleInput.value = p.name;
+    document.title = `${p.name} · ViewLab`;
+    if (!screenById(p, st.screenId)) st.screenId = p.screens[0].id;
+    if (st.selected && !findComponent(screen(), st.selected)) st.selected = null;
+    if (preview) { preview.setProject(p); preview.select(st.selected); }
+    if (st.view === "code") updateCode();
+    drawLeft();
+    if (inspector || st.inspTab === "history" || st.inspTab === "file") drawRight();
+    drawCrumb();
+    syncLive(p);
+    sim?.update();
+    drawActivity();
+  }
+  function afterHistory() { refresh({ inspector: true }); }
+
+  // ---------- Run: build check + Simulator ----------
+  let sim = null;
+  let buildState = { kind: "ready", text: "Ready" };
+  function drawActivity() {
+    const d = DEVICES[P().device] ?? DEVICES["iphone-16-pro"];
+    activity.className = `activity hide-md ${buildState.kind}`;
+    activity.replaceChildren(
+      h("button", { class: "activity-dest", title: "Choose the run destination", onclick: (e) => destinationMenu(e.currentTarget) },
+        h("span", { class: "scheme", text: P().name }), icon("chevron.right", { size: 10, weight: 2.6 }), icon(d.family === "iPad" ? "ipad" : "iphone"), h("span", { text: d.name })),
+      h("span", { class: "activity-status", text: buildState.text }));
+  }
+  function destinationMenu(anchor) {
+    const items = [];
+    let fam = null;
+    for (const [k, d] of Object.entries(DEVICES)) {
+      if (d.family !== fam) { if (fam) items.push("-"); fam = d.family; items.push({ label: `${fam} Simulators`, icon: "blank", disabled: true, onClick: () => {} }); }
+      items.push({ label: `${d.name}  ${d.inch}″`, icon: k === P().device ? "checkmark" : "blank", onClick: () => { edit((p) => { p.device = k; }, "device"); drawCanvasTools(); } });
+    }
+    menu(anchor, items, { align: "left" }).querySelectorAll("button[disabled]").forEach((b) => b.classList.add("menu-heading"));
+  }
+  /** Like Xcode's build step: every screen's code must parse before the app runs. */
+  function buildCheck() {
+    const problems = [];
+    for (const s of P().screens) {
+      if (s.source == null) continue;
+      const errs = parseScreen(s.source, { screen: s, project: P() }).diags.filter((d) => d.severity === "error");
+      if (errs.length) problems.push({ s, e: errs[0], n: errs.length });
+    }
+    return problems;
+  }
+  function run() {
+    buildState = { kind: "busy", text: `Building ${P().name}…` };
+    drawActivity();
+    setTimeout(() => {
+      const problems = buildCheck();
+      if (problems.length) {
+        const n = problems.reduce((a, x) => a + x.n, 0);
+        buildState = { kind: "error", text: `Build failed · ${n} error${n > 1 ? "s" : ""}` };
+        drawActivity();
+        const { s, e } = problems[0];
+        toast(`${s.name}.swift line ${e.line}: ${e.message}`);
+        st.screenId = s.id; st.selected = null;
+        if (st.view !== "code") { preview?.destroy(); preview = null; st.view = "code"; }
+        st.codeFile = fileKeyFor(s.id);
+        drawCanvas(); drawLeft(); drawRight();
+        setTimeout(() => code?.ed.goTo(e.line, e.col), 50);
+        return;
+      }
+      const d = DEVICES[P().device] ?? DEVICES["iphone-16-pro"];
+      buildState = { kind: "running", text: `Running on ${d.name}` };
+      if (sim) sim.relaunch(); else sim = openSimulator();
+      stopBtn.disabled = false;
+      drawActivity();
+    }, 350);
+  }
+  function stop() {
+    sim?.close();
+  }
+  function openSimulator() {
+    const SIM_KEY = "webui.studio.sim";
+    const pos = { x: innerWidth - 420, y: 76, w: 380, h: Math.min(820, innerHeight - 100), landscape: false };
+    try { Object.assign(pos, JSON.parse(localStorage.getItem(SIM_KEY) ?? "{}")); } catch {}
+    pos.x = Math.max(0, Math.min(pos.x, innerWidth - 200)); pos.y = Math.max(0, Math.min(pos.y, innerHeight - 120));
+    pos.w = Math.max(pos.w, 320); pos.h = Math.max(pos.h, Math.min(700, innerHeight - pos.y - 20)); // never reopen too small
+    const host = h("div", { class: "sim-host" });
+    const title = h("div", { class: "sim-title" });
+    const tools = h("div", { class: "sim-tools" });
+    const win = h("section", { class: "sim-window glass", role: "dialog", "aria-label": "Simulator" }, title, tools, host);
+    Object.assign(win.style, { left: pos.x + "px", top: pos.y + "px", width: pos.w + "px", height: pos.h + "px" });
+    document.body.append(win);
+    const save = () => localStorage.setItem(SIM_KEY, JSON.stringify(pos));
+    let pv = new Preview(host, P(), { mode: "interact", maxScale: 1, landscape: pos.landscape });
+    const tb = (ic, label, fn) => h("button", { class: "btn btn-icon btn-sm btn-ghost", title: label, "aria-label": label, onclick: fn }, icon(ic));
+    const draw = () => {
+      const d = DEVICES[P().device] ?? DEVICES["iphone-16-pro"];
+      title.replaceChildren(
+        h("button", { class: "sim-close", title: "Stop and close (Ctrl+.)", "aria-label": "Close Simulator", onclick: () => api.close() }),
+        h("div", { class: "sim-name" }, h("b", { text: d.name }), h("span", { text: `iOS 26 · ${P().name}` })));
+      const dark = P().appearance === "dark" || (P().appearance === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      tools.replaceChildren(
+        tb("house", "Home: back to the first screen", () => pv.setProject(P(), true)),
+        tb("rotate.right", pos.landscape ? "Rotate to portrait" : "Rotate to landscape", () => { pos.landscape = !pos.landscape; save(); pv.setView({ landscape: pos.landscape }); draw(); }),
+        tb(dark ? "sun.max" : "moon", dark ? "Light appearance" : "Dark appearance", () => setPhoneAppearance(dark ? "light" : "dark")),
+        tb("camera", "Save screenshot (PNG at the device's resolution)", () => shoot()),
+        h("div", { class: "grow" }),
+        tb("arrow.up.right.square", "Open in a browser tab", async () => { const w = open("about:blank", "_blank"); const u = await shareLink(P()); if (w) w.location = u; }),
+        tb("iphone", "Run on your iPhone", () => runOnPhone(P())));
+    };
+    draw();
+    let shooting = false;
+    async function shoot() {
+      if (shooting || !pv.screenEl) return;
+      shooting = true;
+      win.classList.remove("flash"); void win.offsetWidth; win.classList.add("flash");
+      const d = DEVICES[P().device] ?? DEVICES["iphone-16-pro"];
+      try {
+        const blob = await captureScreen(pv.screenEl, { scale: d.chrome === "home" || d.family === "iPad" ? 2 : 3 });
+        const ext = blob.type === "image/png" ? "png" : "svg";
+        download(blob, screenshotName(P().name, ext));
+        toast(ext === "png" ? "Screenshot saved to Downloads" : "Saved as SVG: this browser won't export the PNG");
+      } catch (e) {
+        toast("Couldn't take the screenshot in this browser");
+      } finally { shooting = false; }
+    }
+    // drag by the title bar
+    title.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button")) return;
+      title.setPointerCapture(e.pointerId);
+      const x0 = e.clientX - win.offsetLeft, y0 = e.clientY - win.offsetTop;
+      const move = (ev) => {
+        pos.x = Math.max(-pos.w + 120, Math.min(innerWidth - 120, ev.clientX - x0));
+        pos.y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - y0));
+        win.style.left = pos.x + "px"; win.style.top = pos.y + "px";
+      };
+      title.addEventListener("pointermove", move);
+      title.addEventListener("pointerup", () => { title.removeEventListener("pointermove", move); save(); }, { once: true });
+    });
+    // the window is resizable (CSS resize); remember its size
+    const ro = new ResizeObserver(() => { pos.w = win.offsetWidth; pos.h = win.offsetHeight; save(); });
+    ro.observe(win);
+    const api = {
+      update() { pv.setProject(P()); draw(); },
+      relaunch() { pv.destroy(); pv = new Preview(host, P(), { mode: "interact", maxScale: 1, landscape: pos.landscape }); win.classList.remove("launch"); void win.offsetWidth; win.classList.add("launch"); },
+      close() {
+        ro.disconnect(); pv.destroy(); win.remove(); sim = null;
+        stopBtn.disabled = true; buildState = { kind: "ready", text: "Ready" }; drawActivity();
+      },
+    };
+    win.classList.add("launch");
+    return api;
+  }
+
+  // ---------- keyboard ----------
+  function onKey(e) {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.shiftKey ? hist.redo() : hist.undo(); afterHistory(); }
+    else if (mod && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); hist.redo(); afterHistory(); }
+    else if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); hist.flush(); toast("Saved"); }
+    else if (mod && e.key === "0") { e.preventDefault(); (e.altKey ? inspBtn : navBtn).click(); }
+    else if (mod && e.key.toLowerCase() === "r" && !e.shiftKey) { e.preventDefault(); run(); }
+    else if (mod && e.key === ".") { e.preventDefault(); stop(); }
+    else if (typing || document.querySelector(".scrim, .menu")) return;
+    else if ((e.key === "Delete" || e.key === "Backspace") && st.selected) { e.preventDefault(); remove(st.selected); }
+    else if (mod && e.key.toLowerCase() === "d" && st.selected) { e.preventDefault(); duplicate(st.selected); }
+    else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && st.selected) { e.preventDefault(); move(st.selected, e.key === "ArrowUp" ? -1 : 1); }
+    else if (e.key === "Escape" && st.selected) select(null);
+  }
+  document.addEventListener("keydown", onKey);
+  const onUnload = () => hist.flush();
+  addEventListener("beforeunload", onUnload);
+
+  drawCanvas();
+  refresh({ inspector: true });
+  if (autorun) setTimeout(run, 300);
+
+  return () => {
+    hist.flush();
+    preview?.destroy();
+    code?.ed.destroy();
+    document.removeEventListener("keydown", onKey);
+    removeEventListener("beforeunload", onUnload);
+    sim?.close();
+  };
+}

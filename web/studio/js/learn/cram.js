@@ -1,0 +1,48 @@
+// The exam-cram plan: an ordered, timed route through the sessions for someone with 4–5 hours left.
+// It holds no lesson content of its own. Every step points at session sections ("s1#optionals"), session quizzes,
+// the traps page, the mock exam or a lab unit, so the sessions stay the single source of truth.
+//
+// kind: "study" (read the sections, run the examples), "break", "lab", "exam", "viva", "traps"
+// full: true → only in the 5-hour plan
+export const CRAM = {
+  steps: [
+    { id: "swift-core", kind: "study", minutes: 20, title: "Swift core",
+      why: "Most output-prediction questions come from here: value types, optionals, collections and closures.",
+      sections: ["s1#values", "s1#collections", "s1#optionals", "s1#closures", "s1#hof"], quiz: "s1" },
+    { id: "types", kind: "study", minutes: 25, title: "Types: enums, structs, classes, protocols",
+      why: "Struct vs class and value vs reference is the most-asked viva question. Errors and protocols follow.",
+      sections: ["s2#enums", "s2#structs", "s2#classes", "s2#value-reference", "s2#protocols", "s2#errors"], quiz: "s2" },
+    { id: "break-1", kind: "break", minutes: 10, title: "Break", why: "Stand up, water, no phone." },
+    { id: "swiftui-basics", kind: "study", minutes: 15, title: "SwiftUI basics and layout",
+      why: "Stacks, modifier order and ForEach appear in almost every paper.",
+      sections: ["s3#views", "s3#stacks", "s3#modifier-order", "s3#conditional", "s3#foreach", "s3#mistakes"], quiz: "s3" },
+    { id: "state", kind: "study", minutes: 25, title: "State, Binding, controls, forms",
+      why: "@State vs @Binding, and which wrapper to use when, decide most SwiftUI marks.",
+      sections: ["s4#why-state", "s4#state", "s4#binding", "s4#custom-binding", "s4#controls", "s4#forms"], quiz: "s4" },
+    { id: "lists-observation", kind: "study", minutes: 25, title: "Lists and @Observable",
+      why: "List editing, @Observable/@Bindable/@Environment and the old ObservableObject mapping.",
+      sections: ["s5#lists", "s5#editing", "s5#observable", "s5#observation-debug", "s5#environment", "s5#old-vs-new"], quiz: "s5" },
+    { id: "break-2", kind: "break", minutes: 10, title: "Break", why: "Walk for five minutes. Skim the traps list on your phone if you like." },
+    { id: "navigation", kind: "study", minutes: 25, title: "Navigation and presentation",
+      why: "NavigationStack, value-based links, paths, tabs, sheets and alerts.",
+      sections: ["s6#stack", "s6#links", "s6#path", "s6#path-children", "s6#tabs", "s6#sheets", "s6#alerts"], quiz: "s6" },
+    { id: "lifecycle", kind: "study", minutes: 20, title: "Lifecycle, animation and persistence",
+      why: "onAppear/task/scenePhase, withAnimation, Codable, AppStorage and SwiftData basics.",
+      sections: ["s7#lifecycle", "s7#lifecycle-lab", "s7#app", "s7#animation", "s7#codable", "s7#storage", "s7#swiftdata"], quiz: "s7" },
+    { id: "charts", kind: "study", minutes: 20, title: "Swift Charts",
+      why: "Marks, foregroundStyle(by:), choosing a chart, and the prep checklist.",
+      sections: ["s8#basics", "s8#bars", "s8#lines", "s8#special", "s8#choose", "s8#prep"], quiz: "s8" },
+    { id: "break-3", kind: "break", minutes: 5, title: "Short break" },
+    { id: "lab", kind: "lab", minutes: 25, full: true, title: "Practical: one timed build in Xcode",
+      why: "Run the practical exam simulation: a random task, the clock, then mark yourself and answer viva questions on your build.",
+      labs: ["lab-state", "lab-navigation"] },
+    { id: "mock", kind: "exam", minutes: 30, title: "Mock exam: 30 questions",
+      why: "Timed, mixed sessions. Note every wrong answer's session." },
+    { id: "fix", kind: "traps", minutes: 10, title: "Fix the gaps: exam traps",
+      why: "Read the traps table for the sessions where the mock exam went worst." },
+    { id: "viva", kind: "viva", minutes: 10, title: "Viva drill",
+      why: "Say each answer out loud in two or three sentences; mark the ones to review." },
+    { id: "viva-more", kind: "viva", minutes: 15, full: true, title: "Second viva round: only 'review again'",
+      why: "Go back over only the questions you marked." },
+  ],
+};

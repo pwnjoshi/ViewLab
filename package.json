@@ -1,0 +1,21 @@
+{
+  "name": "viewlab",
+  "private": true,
+  "type": "module",
+  "description": "ViewLab: SwiftUI designer, Swift Playground and Learn course in the browser. Dev tooling only; the app itself has no build step.",
+  "scripts": {
+    "dev": "node web/serve.mjs 8082",
+    "typecheck": "node scripts/typecheck.mjs",
+    "test": "node scripts/test-playground.mjs && node scripts/test-learn.mjs && node scripts/test-studio.mjs",
+    "test:e2e": "playwright test",
+    "build": "vite build",
+    "package": "node scripts/package.mjs --vite",
+    "package:plain": "node scripts/package.mjs",
+    "check": "npm run typecheck && npm test && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1"
+  }
+}

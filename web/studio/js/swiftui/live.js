@@ -1,0 +1,1687 @@
+// Live SwiftUI: runs SwiftUI source in the Playground interpreter and draws the views it makes on an iPhone.
+//
+// How it works
+//  - The interpreter (pg/runtime.js) runs the file with a `ui` host (below). Unknown capitalized names
+//    (`Text`, `VStack`, `Color`…) become SwiftUI values: calling one makes an SView, `.padding()` on a view
+//    adds a modifier, `.title` / `Color.blue` are SSym constants. `body`, `some View` functions and container
+//    closures run as result builders, so `if`, `switch`, `let` and helper functions work as in Swift.
+//  - Every render calls `body` from the root down. @State lives in a store keyed by the view's place in the
+//    tree; @Binding / `$x` are boxes that read and write it. After every tap or edit everything is drawn again.
+//  - NavigationStack, sheets, alerts, TabView, List, Form, controls and the common modifiers are drawn here
+//    with the device styles in css/device.css; anything unknown is drawn as its children (or skipped).
+import { runSwift } from "../pg/runtime.js";
+import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict } from "../pg/values.js";
+import { h, icon } from "../icons.js";
+import { Preview } from "../render.js";
+import { makeProject } from "../model.js";
+
+// capitalized SwiftUI names that are values, not views
+const VALUE_TYPES = new Set(["Font", "Angle", "UUID", "Animation", "EdgeInsets", "CGSize", "CGPoint", "CGRect", "GridItem", "Locale",
+  "URL", "Calendar", "Edge", "Alignment", "UnitPoint", "Gradient", "AnyTransition", "IndexSet", "ToolbarItemPlacement", "Visibility",
+  "ColorScheme", "Axis", "Text.Case", "DateComponents", "TimeInterval", "PersistentIdentifier", "CharacterSet", "Measurement"]);
+const COLORS = { red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", mint: "#00c7be", teal: "#30b0c7", cyan: "#32ade6",
+  blue: "#007aff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e", gray: "#8e8e93", grey: "#8e8e93", black: "#000",
+  white: "#fff", clear: "transparent", primary: "var(--label)", secondary: "var(--label-2)", tertiary: "var(--label-3)", quaternary: "var(--label-3)",
+  accentColor: "var(--tint)", accent: "var(--tint)", systemBackground: "var(--bg-plain)", secondarySystemBackground: "var(--bg-grouped)",
+  systemGroupedBackground: "var(--bg-grouped)", secondarySystemGroupedBackground: "var(--bg-cell)", background: "var(--bg-plain)",
+  systemGray: "#8e8e93", systemGray2: "#aeaeb2", systemGray3: "#c7c7cc", systemGray4: "#d1d1d6", systemGray5: "#e5e5ea", systemGray6: "#f2f2f7",
+  label: "var(--label)", secondaryLabel: "var(--label-2)", separator: "var(--sep)" };
+const FONTS = { largeTitle: [34, 400, 41], title: [28, 400, 34], title2: [22, 400, 28], title3: [20, 400, 25], headline: [17, 600, 22],
+  body: [17, 400, 22], callout: [16, 400, 21], subheadline: [15, 400, 20], footnote: [13, 400, 18], caption: [12, 400, 16], caption2: [11, 400, 13] };
+const WEIGHTS = { ultraLight: 100, thin: 200, light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, heavy: 800, black: 900 };
+const ALIGN = { leading: "flex-start", top: "flex-start", center: "center", trailing: "flex-end", bottom: "flex-end", firstTextBaseline: "baseline", lastTextBaseline: "baseline" };
+const GROW_KINDS = new Set(["List", "Form", "ScrollView", "TabView", "NavigationStack", "NavigationView", "NavigationSplitView", "Color", "Rectangle",
+  "RoundedRectangle", "Circle", "Capsule", "Ellipse", "LinearGradient", "RadialGradient", "AngularGradient", "Map", "TextEditor", "GeometryReader", "Chart", "ContentUnavailableView"]);
+const INJECTED = /^@(Environment|EnvironmentObject|FocusState|Namespace|GestureState|AccessibilityFocusState|Query)$/;
+
+export class LiveSwiftUI {
+  /** @param {HTMLElement} host  the element the phone is drawn in */
+  constructor(host, { onStatus = (/** @type {any} */ _s) => {}, onLog = (/** @type {string} */ _t) => {}, maxScale = 0.6 } = {}) {
+    this.host = host;
+    this.onStatus = onStatus;
+    this.onLog = onLog;
+    this.pv = new Preview(host, makeProject({ name: "Live", template: "blank" }), { mode: "interact", maxScale });
+    this.store = new Map();        // @State storage: "path#name" → { v }
+    this.nav = new Map();          // NavigationStack path → pushed entries
+    this.sel = new Map();          // TabView / DisclosureGroup / Picker sheet state by path
+    this.appeared = new Map();     // path → onDisappear action, for views that appeared last render
+    this.changes = new Map();      // path → last onChange value
+    this.lastDepth = new Map();    // NavigationStack path → stack depth last render (for the push animation)
+    this.api = null;
+    this.root = null;
+    this.mount();
+  }
+
+  mount() {
+    const screen = this.pv.screenEl;
+    this.screen = screen;
+    screen.querySelector(".stack")?.remove();
+    this.appEl = h("div", { class: "sui-app" });
+    screen.append(this.appEl);
+  }
+
+  // ------------------------------------------------------------------ load and run
+  /** Runs the source; returns { ok, error }. The phone keeps state across loads when the code still fits. */
+  load(src, { keepState = true } = {}) {
+    if (!keepState) { this.store.clear(); this.nav.clear(); this.sel.clear(); this.changes.clear(); }
+    this.appeared.clear();
+    const prepared = prepareSource(src);
+    const r = runSwift(prepared.code, { ui: this.uiHost(), timeLimit: 3000 });
+    this.logFrom = 0;
+    if (r.error) { this.api = null; this.showError(r.error); return { ok: false, error: r.error }; }
+    this.api = /** @type {any} */ (r).ui;
+    this.flushLog();
+    const root = this.findRoot(prepared);
+    if (root.error) { this.showError(root.error); return { ok: false, error: root.error }; }
+    this.rootValue = root.v;
+    return this.render();
+  }
+
+  findRoot(prepared) {
+    const api = this.api;
+    if (prepared.preview) {
+      const r = api.run(() => api.call(api.lookup("__preview")));
+      return r.error ? { error: r.error } : { v: r.v };
+    }
+    const defs = [...new Set(api.typeDefs.values())].filter((d) => d.kind === "struct" && d.node);
+    const app = defs.find((d) => d.protocols?.includes("App"));
+    if (app) {
+      const r = api.run(() => api.getMember(api.construct(new SType(app), []), "body"));
+      if (!r.error) return { v: r.v };
+    }
+    const views = defs.filter((d) => this.isViewDef(d)).sort((a, b) => (a.node.line ?? 0) - (b.node.line ?? 0));
+    // the screen to show: ContentView, else a view no other view uses (the top of the tree), else any view
+    const code = prepared.code;
+    const tops = views.filter((d) => !new RegExp(String.raw`(^|[^\w.])${d.name}\s*\(`, "m").test(code));
+    const pick = [...new Set([views.find((d) => d.name === "ContentView"), ...tops, ...views].filter(Boolean))];
+    let firstErr = null;
+    for (const d of pick) {
+      let r = api.run(() => api.construct(new SType(d), []));
+      // a view that needs data gets sample values, as a #Preview would pass them
+      if (r.error && /Missing argument/.test(r.error.message)) r = api.run(() => api.construct(new SType(d), this.sampleArgs(d, 0)));
+      if (!r.error) return { v: r.v };
+      firstErr ??= r.error;
+    }
+    return { error: firstErr ?? { message: "No SwiftUI view found: write `struct ContentView: View { var body: some View { … } }`", line: 0 } };
+  }
+
+  /** Memberwise arguments with sample values: what a #Preview would pass to a view that needs data. */
+  sampleArgs(def, depth) {
+    const args = [];
+    for (const s of def.stored) {
+      const mods = s.node?.mods ?? [];
+      if (s.init || INJECTED.test(mods.find((m) => INJECTED.test(m)) ?? "")) continue;
+      let v = this.sample(s.type, s.name, depth, 1);
+      if (mods.includes("@Binding")) { const cell = { v }; v = new SBox(() => cell.v, (nv) => { cell.v = nv; }); }
+      args.push({ label: s.name, v });
+    }
+    return args;
+  }
+
+  sample(t, name = "", depth = 0, i = 1) {
+    const api = this.api;
+    const words = String(name).replace(/s$/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+    const nice = words.charAt(0).toUpperCase() + words.slice(1);
+    if (!t) return `${nice} ${i}`;
+    switch (t.k) {
+      case "opt": return NIL;
+      case "arr": return new SArray(depth > 2 ? [] : [1, 2, 3].map((n) => this.sample(t.of, name, depth + 1, n)));
+      case "dict": return new SDict();
+      case "fn": return new SBuiltin("sample", () => (t.ret?.k === "name" && t.ret.name === "Bool" ? false : undefined));
+      case "tuple": return new STuple(t.items.map((x, n) => this.sample(x, t.labels?.[n] ?? name, depth + 1, i)), t.labels);
+      case "name": {
+        switch (t.name) {
+          case "Int": case "Int64": case "Int32": case "UInt": return BigInt(i * (/score|mark|percent/i.test(name) ? 30 : 1));
+          case "Double": case "Float": case "CGFloat": return i * 2.5;
+          case "Bool": return false;
+          case "String": case "Substring": case "LocalizedStringKey": return `${nice} ${i}`;
+          case "Character": return "A";
+          case "Date": return dateVal(Date.now());
+          case "UUID": return `${i}-sample`;
+          case "Color": return new SSym(["blue"]);
+          case "Binding": { const cell = { v: this.sample(t.args?.[0], name, depth, i) }; return new SBox(() => cell.v, (nv) => { cell.v = nv; }); }
+        }
+        const def = api.typeDefs.get(t.name);
+        if (def?.kind === "enum" && def.caseList?.length) return api.getMember(new SType(def), def.caseList[Math.min(i - 1, def.caseList.length - 1)].name);
+        if (def && depth < 4) { try { return api.construct(new SType(def), this.sampleArgs(def, depth + 1)); } catch { return api.construct(new SType(def), []); } }
+        return `${nice} ${i}`;
+      }
+    }
+    return `${nice} ${i}`;
+  }
+
+  isViewDef(d) { return !!d && (d.protocols?.includes("View") || (d.kind === "struct" && d.computed?.has("body") && !d.protocols?.includes("App"))); }
+
+  /** The object the interpreter calls for SwiftUI names (see `ui` in runSwift). */
+  uiHost() {
+    const self = this;
+    let uuid = 0;
+    const mkView = (kind, args) => new SView(kind, args.map((a) => ({ label: a.label ?? null, v: a.v })));
+    return {
+      global(name) {
+        switch (name) {
+          case "UUID": return new SBuiltin("UUID", () => `${(++uuid).toString(16).padStart(8, "0")}-uuid`);
+          case "Date": return new SBuiltin("Date", (args) => dateVal(args[0] ? Number(args[0].v) * 1000 : Date.now()));
+          case "withAnimation": case "withTransaction": return new SBuiltin(name, (args) => { const f = args.find((a) => a.v instanceof SFunc || a.v instanceof SBuiltin); return f ? self.api.call(f.v) : undefined; });
+          case "NavigationPath": return new SBuiltin(name, () => new SArray([]));
+          case "CGFloat": return new SBuiltin(name, (args) => Number(args[0]?.v ?? 0));
+          case "Binding": return new SSym(["Binding"]);
+          case "Task": return new SBuiltin("Task", (args) => { const f = args.find((a) => a.v instanceof SFunc); if (f) self.api.call(f.v); return undefined; });
+        }
+        if (/^[A-Z]/.test(name)) return new SSym([name]);
+        return undefined;
+      },
+      sym: (name) => new SSym([name]),
+      group: (items) => { const g = new SView("__group"); g.items = items; return g; },
+      objectBox: (obj) => new SBox(() => obj, () => {}, "object"),
+      injected: (node) => !node.init && (node.mods ?? []).some((m) => INJECTED.test(m)),
+      isViewDef: (d) => self.isViewDef(d),
+      member(v, name) {
+        if (v instanceof SView) {
+          return new SBuiltin(name, (args) => new SView(v.kind, v.args, [...v.mods, { name, args: args.map((a) => ({ label: a.label ?? null, v: a.v })) }]));
+        }
+        if (v instanceof SBox) {
+          if (name === "wrappedValue") return v.get();
+          if (name === "projectedValue") return v;
+          return new SBox(() => self.api.getMember(v.get(), name), (nv) => {
+            const o = v.get();
+            if (o instanceof SObject) self.api.setMember(o, name, nv);
+            else { const c = self.api.copyVal(o); self.api.setMember(c, name, nv); v.set(c); }
+          });
+        }
+        if (v instanceof SSym) {
+          if (v.path[0] === "Date" && v.t !== undefined) return dateMember(v, name);
+          if (v.path[0] === "__geo") return name === "size" ? geoSize(v.w, v.h) : name === "width" ? v.w : name === "height" ? v.h : 0;
+          const s = v.args ? new SSym([name]) : new SSym([...v.path, name]);
+          if (v.args || (v.path[0] && /^[a-z]/.test(name) && v.base)) s.base = v;
+          else if (v.base) s.base = v.base;
+          if (v.args) s.base = v;
+          return s;
+        }
+        return undefined;
+      },
+      call(f, args) {
+        if (f instanceof SSym) {
+          const p = f.path, head = p[0];
+          if (p.join(".") === "Binding" && !f.args) {
+            const get = args.find((a) => a.label === "get")?.v, set = args.find((a) => a.label === "set")?.v;
+            return new SBox(() => self.api.call(get), (nv) => self.api.call(set, [nv]));
+          }
+          if ((p.join(".") === "Binding.constant" || (p.length === 1 && p[0] === "constant" && !f.base)) && !f.args) { const v = args[0]?.v; return new SBox(() => v, () => {}); }
+          if (p.length === 1 && !f.args && !f.base && /^[A-Z]/.test(head) && !VALUE_TYPES.has(head)) return mkView(head, args);
+          const s = new SSym(p, args.map((a) => ({ label: a.label ?? null, v: a.v })));
+          if (f.base) s.base = f.base;
+          return s;
+        }
+        if (f instanceof SView) return f;
+        return undefined;
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------ render
+  render() {
+    if (!this.api) return { ok: false };
+    const keep = this.snapshot();
+    for (let pass = 0; pass < 6; pass++) {
+      this.appearNow = new Map();
+      this.pending = [];
+      this.presented = [];
+      this.error = null;
+      this.title = null;
+      const ctx = this.rootCtx();
+      let el, overlays;
+      try { el = this.screenRoot(this.rootValue, ctx); overlays = this.drawPresentations(); }
+      catch (e) { if (e?.swift) { this.showError(e.swift); return { ok: false, error: e.swift }; } throw e; }
+      this.appEl.replaceChildren(el, ...overlays);
+      // views that left the screen
+      for (const [path, f] of this.appeared) if (!this.appearNow.has(path) && f) this.exec(f);
+      this.appeared = this.appearNow;
+      if (!this.pending.length) break;
+      // onAppear / task / onChange ran: draw again with what they changed
+      for (const f of this.pending) f();
+    }
+    this.restore(keep);
+    this.flushLog();
+    if (this.error) { this.onStatus({ ok: false, error: this.error }); return { ok: false, error: this.error }; }
+    this.onStatus({ ok: true });
+    return { ok: true };
+  }
+
+  rootCtx() {
+    return { path: "r", axis: "v", env: new Map(), dismiss: null, page: null, nav: null, list: false, tint: null, disabled: false };
+  }
+
+  /** Runs interpreter code from an event; returns false on error (shown in the status line). */
+  exec(f, args = []) {
+    const r = this.api.run(() => this.api.call(f, args));
+    if (r.error) { this.error = r.error; this.onStatus({ ok: false, error: r.error }); return false; }
+    return true;
+  }
+  act(f, args = []) {
+    if (f && !this.exec(f, args)) { this.showError(this.error); return; } // a crash in an action stops the app, as on a phone
+    this.render();
+  }
+  flushLog() {
+    const out = this.api?.output;
+    if (!out) return;
+    if (out.length > (this.logFrom ?? 0)) { this.onLog(out.slice(this.logFrom ?? 0).map((o) => o.text).join("")); this.logFrom = out.length; }
+  }
+
+  showError(err) {
+    this.appEl.replaceChildren(h("div", { class: "sui-error" }, icon("exclamationmark.triangle", { size: 28 }),
+      h("b", { text: err.kind === "runtime" ? "The app crashed" : "Can't build this" }),
+      h("span", { text: `${err.line ? `Line ${err.line}: ` : ""}${err.message}` })));
+    this.onStatus({ ok: false, error: err });
+  }
+
+  // focus, caret and scroll survive a redraw
+  snapshot() {
+    const a = /** @type {HTMLInputElement} */ (document.activeElement);
+    const focus = a && this.appEl.contains(a) ? { k: a.dataset.k, s: a.selectionStart, e: a.selectionEnd } : null;
+    const scroll = [...this.appEl.querySelectorAll("[data-sk]")].map((x) => [x.dataset.sk, x.scrollTop, x.scrollLeft]);
+    return { focus, scroll };
+  }
+  restore({ focus, scroll }) {
+    for (const [k, t, l] of scroll) { const x = this.appEl.querySelector(`[data-sk="${CSS.escape(k)}"]`); if (x) { x.scrollTop = t; x.scrollLeft = l; } }
+    if (focus?.k) {
+      const x = /** @type {HTMLInputElement} */ (this.appEl.querySelector(`[data-k="${CSS.escape(focus.k)}"]`));
+      if (x) { x.focus({ preventScroll: true }); try { x.setSelectionRange(focus.s, focus.e); } catch { /* not text */ } }
+    }
+  }
+
+  // ------------------------------------------------------------------ evaluating views
+  fail(err) { const e = new Error(err.message); /** @type {any} */ (e).swift = err; throw e; }
+  run(f) { const r = this.api.run(f); if (r.error) this.fail(r.error); return r.v; }
+  builder(f, args = []) { return f ? this.run(() => this.api.callBuilder(f, args)) : undefined; }
+
+  /** A value from a builder → a flat list of views (groups, nil, arrays and ForEach-less optionals removed). */
+  flat(v) {
+    if (v === undefined || v === null || v === NIL) return [];
+    if (v instanceof SOpt) return this.flat(v.v);
+    if (v instanceof SView && v.kind === "__group" && !v.mods.length) return v.items.flatMap((x) => this.flat(x));
+    if (v instanceof SView && v.kind === "Group" && !v.mods.length) return this.flat(this.builder(arg(v, null, "closure")));
+    if (v instanceof SArray) return v.items.flatMap((x) => this.flat(x));
+    return [v];
+  }
+
+  /** Resolves a user View struct to its body (with @State wired) and an SView to itself. */
+  resolve(v, ctx) {
+    if (v instanceof SStruct && this.isViewDef(v.def)) {
+      const path = `${ctx.path}/${v.def.name}`;
+      this.wire(v, path, ctx);
+      const body = this.run(() => this.api.getMember(v, "body"));
+      return { body, path, name: v.def.name };
+    }
+    return null;
+  }
+
+  /** Puts @State storage, @Environment values and @AppStorage into a view struct before `body` runs. */
+  wire(v, path, ctx) {
+    const defs = [];
+    for (let d = v.def; d; d = d.superDef) defs.push(d);
+    for (const d of defs) for (const s of d.stored) {
+      const mods = s.node?.mods ?? [];
+      const args = s.node?.attrArgs ?? {};
+      const raw = v.fields.get(s.name);
+      if (raw instanceof SBox) continue;
+      if (mods.some((m) => /^@(State|StateObject|SceneStorage|GestureState)$/.test(m))) {
+        const key = `${path}#${s.name}`;
+        if (!this.store.has(key)) this.store.set(key, { v: raw });
+        const cell = this.store.get(key);
+        v.fields.set(s.name, new SBox(() => cell.v, (nv) => { cell.v = nv; }));
+      } else if (mods.includes("@FocusState")) {
+        const key = `${path}#${s.name}`;
+        if (!this.store.has(key)) this.store.set(key, { v: s.type?.k === "opt" ? NIL : false });
+        const cell = this.store.get(key);
+        v.fields.set(s.name, new SBox(() => cell.v, (nv) => { cell.v = nv; }));
+      } else if (mods.includes("@AppStorage")) {
+        const k = `webui.appstorage.${String(args["@AppStorage"] ?? s.name).replace(/"/g, "")}`;
+        let saved = null;
+        try { saved = localStorage.getItem(k); } catch { /* private mode */ }
+        let start = raw;
+        if (saved !== null) { try { const j = JSON.parse(saved); start = typeof raw === "bigint" ? BigInt(j) : j; } catch { /* keep default */ } }
+        const cell = { v: start };
+        v.fields.set(s.name, new SBox(() => cell.v, (nv) => { cell.v = nv; try { localStorage.setItem(k, JSON.stringify(typeof nv === "bigint" ? Number(nv) : nv)); } catch { /* full */ } }));
+      } else if (mods.includes("@Environment") || mods.includes("@EnvironmentObject")) {
+        const a = String(args["@Environment"] ?? "");
+        let val = /** @type {any} */ (NIL);
+        if (/dismiss$/.test(a)) val = new SBuiltin("dismiss", () => { ctx.dismiss?.(); return undefined; });
+        else if (/colorScheme$/.test(a)) val = new SSym([this.screen.classList.contains("dark") ? "dark" : "light"]);
+        else if (/horizontalSizeClass|verticalSizeClass/.test(a)) val = new SSym(["compact"]);
+        else if (/isPresented$/.test(a)) val = !!ctx.dismiss;
+        else {
+          const type = a.replace(/\.self$/, "") || (s.type?.k === "name" ? s.type.name : "");
+          val = ctx.env.get(type) ?? NIL;
+          if (val === NIL && mods.includes("@EnvironmentObject")) this.fail({ message: `No ObservableObject of type ${type} found: add .environmentObject(…) to a parent view`, line: s.node?.line ?? 0 });
+          if (val === NIL && type && /^[A-Z]/.test(type) && !/^\\/.test(a) && s.type?.k !== "opt") this.fail({ message: `No ${type} in the environment: add .environment(${type[0].toLowerCase() + type.slice(1)}) to a parent view`, line: s.node?.line ?? 0 });
+        }
+        v.fields.set(s.name, val);
+      } else if (mods.includes("@Namespace")) v.fields.set(s.name, new SSym(["__namespace", s.name]));
+      else if (mods.includes("@Query") && !(raw instanceof SArray)) {
+        const key = `${path}#${s.name}`;
+        if (!this.store.has(key)) this.store.set(key, { v: new SArray([]) });
+        v.fields.set(s.name, this.store.get(key).v);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ the screen
+  screenRoot(v, ctx) {
+    // a NavigationStack, TabView or List at the root fills the screen; anything else sits in the safe area, centred
+    const kids = this.flat(v);
+    const root = h("div", { class: "sui-root" });
+    const box = h("div", { class: "sui-safe" });
+    const els = kids.map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.${i}`, axis: "z" }));
+    const full = els.some((e) => e.classList.contains("sui-fullscreen"));
+    if (full) root.append(...els);
+    else { box.append(...els); root.append(box); }
+    return root;
+  }
+
+  /** Draws one view value (a user View struct, an SView, a string from a builder…). */
+  view(v, ctx) {
+    if (v instanceof SStruct && this.isViewDef(v.def)) {
+      const r = this.resolve(v, ctx);
+      const kids = this.flat(r.body);
+      const inner = { ...ctx, path: r.path };
+      if (kids.length === 1) return this.view(kids[0], inner);
+      return this.stackOf(kids, inner, "v", null, null, "sui-group");
+    }
+    if (!(v instanceof SView)) {
+      if (typeof v === "string") return h("span", { class: "sui-text", text: v });
+      if (v instanceof SSym && colorOf(v, this)) return this.view(new SView("Color", [{ label: null, v }]), ctx);
+      return h("span", { class: "sui-unknown", text: this.api.describe(v) });
+    }
+    if (v.kind === "__user") {
+      const inner = v.args[0].v;
+      const uctx = this.contextMods(v, ctx); // MyView().environment(x), .disabled(), .tint() reach its body
+      return this.mods(this.view(inner, uctx), v, uctx);
+    }
+    // modifiers that change the context for the content (environment, tint, disabled, font…) apply first
+    const cctx = this.contextMods(v, ctx);
+    const el = this.base(v, cctx);
+    return this.mods(el, v, cctx);
+  }
+
+  contextMods(v, ctx) {
+    let c = ctx;
+    for (const m of v.mods) {
+      if (m.name === "environment" || m.name === "environmentObject") {
+        let val = m.args[m.args.length - 1]?.v;
+        if (val instanceof SBox) val = val.get();
+        if (val instanceof SObject) { c = { ...c, env: new Map(c.env) }; c.env.set(val.def.name, val); }
+      } else if (m.name === "disabled") c = { ...c, disabled: c.disabled || truthy(m.args[0]?.v) };
+      else if (m.name === "tint" || m.name === "accentColor") c = { ...c, tint: colorOf(m.args[0]?.v, this) };
+      else if (m.name === "navigationDestination") this.registerDestination(m, c);
+      else if (m.name === "buttonStyle") c = { ...c, buttonStyle: symName(m.args[0]?.v) };
+      else if (m.name === "pickerStyle") c = { ...c, pickerStyle: symName(m.args[0]?.v) };
+      else if (m.name === "textFieldStyle") c = { ...c, fieldStyle: symName(m.args[0]?.v) };
+      else if (m.name === "labelsHidden") c = { ...c, labelsHidden: true };
+      else if (m.name === "listStyle") c = { ...c, listStyle: symName(m.args[0]?.v) };
+      else if (m.name === "toggleStyle") c = { ...c, toggleStyle: symName(m.args[0]?.v) };
+      else if (m.name === "labelStyle") c = { ...c, labelStyle: symName(m.args[0]?.v) };
+    }
+    return c;
+  }
+
+  // ------------------------------------------------------------------ base views
+  base(v, ctx) {
+    const a = (label, i) => arg(v, label, i);
+    const closure = (label) => arg(v, label, "closure");
+    switch (v.kind) {
+      case "Text": return this.text(v, ctx);
+      case "Image": return this.image(v, ctx);
+      case "Label": {
+        const titleClosure = closure("title");
+        const title = titleClosure ? this.children(titleClosure, ctx, "h") : [h("span", { class: "sui-text", text: str(a(null, 0), this) })];
+        const ic = a("systemImage") !== undefined ? h("span", { class: "sui-icon sui-label-icon" }, sfIcon(str(a("systemImage"), this))) : closure("icon") ? this.children(closure("icon"), ctx, "h")[0] : null;
+        if (ctx.labelStyle === "iconOnly") return ic ?? h("span");
+        if (ctx.labelStyle === "titleOnly") return h("span", { class: "sui-hstack", style: { gap: "8px" } }, ...title);
+        return h("span", { class: "sui-label" }, ic, ...title);
+      }
+      case "VStack": case "LazyVStack": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "v", a("alignment"), a("spacing"));
+      case "HStack": case "LazyHStack": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "h", a("alignment"), a("spacing"));
+      case "ZStack": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "z", a("alignment"), null);
+      case "Group": return this.stackOf(this.flat(this.builder(closure(null))), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group");
+      case "Spacer": { const min = num(a("minLength")); const el = h("div", { class: "sui-spacer" }); if (min !== null) el.style.setProperty("--min", `${min}px`); return el; }
+      case "Divider": return h("div", { class: "sui-divider" });
+      case "EmptyView": return h("span", { class: "sui-empty" });
+      case "Color": case "Rectangle": case "RoundedRectangle": case "Circle": case "Capsule": case "Ellipse": case "UnevenRoundedRectangle":
+        return this.shape(v, ctx);
+      case "LinearGradient": case "RadialGradient": case "AngularGradient": case "EllipticalGradient": {
+        const el = h("div", { class: "sui-shape sui-grow-both" });
+        el.style.background = gradientCss(v, this);
+        return el;
+      }
+      case "ScrollView": return this.scrollView(v, ctx);
+      case "List": case "Form": return this.list(v, ctx);
+      case "Section": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v");
+      case "ForEach": return this.stackOf(this.forEach(v, ctx).map((x) => x.el), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group", true);
+      case "NavigationStack": case "NavigationView": case "NavigationSplitView": return this.navStack(v, ctx);
+      case "NavigationLink": return this.navLink(v, ctx);
+      case "TabView": return this.tabView(v, ctx);
+      case "Button": case "EditButton": case "ShareLink": case "PasteButton": return this.button(v, ctx);
+      case "Link": {
+        const el = h("a", { class: "sui-link", href: urlOf(a("destination")), target: "_blank", rel: "noopener" }, str(a(null, 0), this));
+        return el;
+      }
+      case "Menu": return this.menu(v, ctx);
+      case "Toggle": return this.toggle(v, ctx);
+      case "TextField": case "SecureField": return this.textField(v, ctx);
+      case "TextEditor": {
+        const b = a("text");
+        const el = h("textarea", { class: "sui-editor", "data-k": ctx.path, value: str(b?.get(), this) });
+        el.value = str(b?.get(), this);
+        el.oninput = () => { b?.set(el.value); this.render(); };
+        return el;
+      }
+      case "Stepper": return this.stepper(v, ctx);
+      case "Slider": return this.slider(v, ctx);
+      case "Picker": return this.picker(v, ctx);
+      case "DatePicker": return this.datePicker(v, ctx);
+      case "ColorPicker": {
+        const b = a("selection");
+        const input = h("input", { type: "color", class: "sui-color", value: "#007aff", oninput: () => { b?.set(new SSym(["__hex"], [{ label: null, v: input.value }])); this.render(); } });
+        return h("label", { class: "sui-control" }, h("span", { class: "sui-text grow", text: str(a(null, 0), this) }), input);
+      }
+      case "ProgressView": {
+        const val = a("value");
+        if (val === undefined) return h("span", { class: "sui-spinner-wrap" }, h("span", { class: "sui-spinner" }), a(null, 0) !== undefined ? h("span", { class: "sui-text", text: str(a(null, 0), this) }) : null);
+        const total = num(a("total")) ?? 1;
+        const label = typeof a(null, 0) === "string" ? h("span", { class: "sui-text", text: a(null, 0) }) : null;
+        return h("div", { class: "sui-progress sui-grow-w" }, label, h("div", { class: "progress" }, h("i", { style: { width: `${Math.max(0, Math.min(1, (num(val) ?? 0) / total)) * 100}%` } })));
+      }
+      case "Gauge": {
+        const val = num(a("value")) ?? 0, r = a("in");
+        const [lo, hi] = r instanceof SRange ? [Number(r.lo), Number(r.hi)] : [0, 1];
+        return h("div", { class: "sui-progress sui-grow-w" }, h("div", { class: "progress" }, h("i", { style: { width: `${((val - lo) / (hi - lo || 1)) * 100}%` } })));
+      }
+      case "DisclosureGroup": {
+        const b = a("isExpanded");
+        const key = `${ctx.path}`;
+        const open = b ? truthy(b.get()) : !!this.sel.get(key);
+        const head = h("button", { class: "sui-disclosure", onclick: () => { if (b) b.set(!open); else this.sel.set(key, !open); this.render(); } },
+          h("span", { class: "sui-text grow", text: str(a(null, 0), this) }), h("span", { class: `sui-chev${open ? " open" : ""}` }, icon("chevron.right", { size: 14, weight: 2.6 })));
+        const body = open ? this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v", new SSym(["leading"]), null) : null;
+        return h("div", { class: "sui-vstack sui-grow-w", style: { alignItems: "stretch" } }, head, body);
+      }
+      case "LazyVGrid": case "LazyHGrid": case "Grid": return this.grid(v, ctx);
+      case "GridRow": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "h");
+      case "GeometryReader": {
+        const geo = new SSym(["__geo"]); geo.w = 361; geo.h = 600;
+        const el = this.stackOf(this.flat(this.builder(closure(null), [geo])), ctx, "z", new SSym(["topLeading"]));
+        el.classList.add("sui-grow-both");
+        return el;
+      }
+      case "ContentUnavailableView": {
+        const desc = a("description");
+        return h("div", { class: "sui-unavailable sui-grow-both" },
+          a("systemImage") !== undefined ? h("span", { class: "sui-icon", style: { fontSize: "48px", color: "var(--label-2)" } }, sfIcon(str(a("systemImage"), this), 52)) : null,
+          h("b", { text: str(a(null, 0), this) }),
+          desc !== undefined ? (desc instanceof SView ? this.view(desc, ctx) : h("span", { text: str(desc, this) })) : null);
+      }
+      case "LabeledContent": {
+        const value = a("value") ?? a(null, 1);
+        const right = closure(null) ? this.children(closure(null), ctx, "h") : [h("span", { class: "sui-text sui-secondary", text: str(value, this) })];
+        return h("div", { class: "sui-control" }, h("span", { class: "sui-text grow", text: str(a(null, 0), this) }), ...right);
+      }
+      case "AsyncImage": {
+        const url = urlOf(a("url") ?? a(null, 0));
+        const img = h("img", { class: "sui-img", src: url, alt: "" });
+        return img;
+      }
+      case "Chart": return this.chart(v, ctx);
+      case "Map": return h("div", { class: "sui-map sui-grow-both" }, sfIcon("map", 40), h("span", { text: "Map" }));
+      case "Canvas": case "TimelineView": case "SpriteView": case "VideoPlayer":
+        return h("div", { class: "sui-placeholder" }, h("span", { text: `${v.kind} is drawn on a real iPhone only` }));
+      case "WindowGroup": case "Window": case "Scene":
+        return this.stackOf(this.flat(this.builder(closure(null))), ctx, "z");
+      case "ToolbarItem": case "ToolbarItemGroup": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "h");
+      case "Tab": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v");
+      default: {
+        // an unknown view: draw what it contains, so the screen still shows
+        const c = closure(null) ?? closure("content");
+        if (c) return this.stackOf(this.flat(this.builder(c)), ctx, "v");
+        return h("span", { class: "sui-unknown", text: v.kind });
+      }
+    }
+  }
+
+  children(f, ctx, axis, args = []) {
+    return this.flat(this.builder(f, args)).map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.${i}`, axis }));
+  }
+
+  stackOf(kids, ctx, axis, alignment, spacing, extraClass = "", already = false) {
+    const el = h("div", { class: `sui-${axis === "v" ? "vstack" : axis === "h" ? "hstack" : "zstack"}${extraClass ? " " + extraClass : ""}` });
+    const al = symName(alignment);
+    if (axis === "v") el.style.alignItems = ALIGN[al] ?? "center";
+    if (axis === "h") el.style.alignItems = ALIGN[al] ?? "center";
+    if (axis === "z") {
+      const [y, x] = zAlign(al);
+      el.style.placeItems = `${y} ${x}`;
+    }
+    const gap = num(spacing);
+    if (gap !== null) el.style.gap = `${gap}px`;
+    const els = already ? kids : kids.map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.${i}`, axis }));
+    for (const c of els) el.append(c);
+    this.sizeFromChildren(el, els, axis);
+    return el;
+  }
+
+  /** A stack grows along an axis when a child does (a Spacer in a VStack makes it as tall as it can be). */
+  sizeFromChildren(el, els, axis) {
+    let w = false, hh = false;
+    for (const c of els) {
+      const cw = c.classList.contains("sui-grow-w") || c.classList.contains("sui-grow-both");
+      const ch = c.classList.contains("sui-grow-h") || c.classList.contains("sui-grow-both");
+      if (c.classList.contains("sui-spacer")) { if (axis === "v") hh = true; else if (axis === "h") w = true; continue; }
+      if (c.classList.contains("sui-divider")) { if (axis === "v") w = true; continue; }
+      w ||= cw; hh ||= ch;
+    }
+    if (w && hh) el.classList.add("sui-grow-both"); else if (w) el.classList.add("sui-grow-w"); else if (hh) el.classList.add("sui-grow-h");
+  }
+
+  text(v, ctx) {
+    let t = arg(v, null, 0);
+    const fmt = arg(v, "format");
+    let s;
+    if (t instanceof SSym && t.path[0] === "Date") s = dateFormat(t, arg(v, "style") ?? fmt);
+    else if (fmt !== undefined && (typeof t === "bigint" || typeof t === "number")) s = numberFormat(t, fmt);
+    else if (arg(v, "verbatim") !== undefined) s = str(arg(v, "verbatim"), this);
+    else s = str(t, this);
+    s = s.replace(/\*\*(.+?)\*\*/g, "\u0001$1\u0002"); // **bold** markdown in a literal
+    const el = h("span", { class: "sui-text" });
+    if (s.includes("\u0001")) for (const part of s.split(/(\u0001.*?\u0002)/)) el.append(part.startsWith("\u0001") ? h("b", { text: part.slice(1, -1) }) : part);
+    else el.textContent = s;
+    return el;
+  }
+
+  image(v, ctx) {
+    const sys = arg(v, "systemName");
+    if (sys !== undefined) return h("span", { class: "sui-icon" }, sfIcon(str(sys, this)));
+    const name = str(arg(v, null, 0), this);
+    return h("span", { class: "sui-image", title: name }, sfIcon("photo", 28), h("small", { text: name }));
+  }
+
+  shape(v, ctx) {
+    const el = h("div", { class: "sui-shape sui-grow-both" });
+    if (v.kind === "Color") el.style.background = colorOf(v, this) ?? "var(--label)";
+    else el.style.background = "var(--label)";
+    if (v.kind === "Circle") el.style.borderRadius = "50%", el.classList.add("sui-circle");
+    if (v.kind === "Capsule") el.style.borderRadius = "9999px";
+    if (v.kind === "Ellipse") el.style.borderRadius = "50%";
+    if (v.kind === "RoundedRectangle") el.style.borderRadius = `${num(arg(v, "cornerRadius")) ?? 10}px`;
+    if (v.kind === "UnevenRoundedRectangle") {
+      const r = (k) => `${num(arg(v, k)) ?? 0}px`;
+      el.style.borderRadius = `${r("topLeadingRadius")} ${r("topTrailingRadius")} ${r("bottomTrailingRadius")} ${r("bottomLeadingRadius")}`;
+    }
+    el.dataset.shape = v.kind;
+    return el;
+  }
+
+  scrollView(v, ctx) {
+    const horizontal = symName(arg(v, null, 0)) === "horizontal";
+    const kids = this.flat(this.builder(arg(v, null, "closure")));
+    const inner = this.stackOf(kids, ctx, horizontal ? "h" : "v", null, null);
+    inner.classList.add("sui-scroll-content");
+    const el = h("div", { class: `sui-scroll ${horizontal ? "x" : "y"} sui-grow-both`, "data-sk": ctx.path }, inner);
+    if (!horizontal) el.classList.add("sui-fullscreen-able");
+    return el;
+  }
+
+  // ------------------------------------------------------------------ List / Form / ForEach
+  forEach(v, ctx) {
+    const data = arg(v, null, 0);
+    const idArg = arg(v, "id");
+    const f = arg(v, null, "closure") ?? arg(v, "content");
+    const out = [];
+    const bindingParam = f instanceof SFunc && f.params?.[0]?.name?.startsWith("$");
+    let items = [], boxes = null;
+    if (data instanceof SBox) { // ForEach($items) { $item in … }
+      const arr = data.get();
+      items = arr instanceof SArray ? arr.items : [];
+      boxes = items.map((_, i) => new SBox(() => data.get().items[i], (nv) => { data.get().items[i] = nv; }));
+    } else items = listOf(data, this);
+    const onDelete = v.mods.find((m) => m.name === "onDelete")?.args[0]?.v;
+    const onMove = v.mods.find((m) => m.name === "onMove")?.args[0]?.v;
+    items.forEach((item, i) => {
+      let id = i;
+      try {
+        if (idArg !== undefined) id = this.api.describe(this.run(() => this.api.call(idArg, [item])));
+        else if ((item instanceof SStruct || item instanceof SObject) && item.fields?.has("id")) id = this.api.describe(this.run(() => this.api.getMember(item, "id")));
+        else id = this.api.describe(item);
+      } catch { id = i; }
+      const arg0 = bindingParam && boxes ? boxes[i] : item;
+      const kids = this.flat(this.builder(f, [arg0]));
+      const path = `${ctx.path}[${id}]`;
+      kids.forEach((k, j) => {
+        const el = this.view(k, { ...ctx, path: `${path}.${j}` });
+        out.push({ el, item, index: i, onDelete, onMove, tagValue: idArg !== undefined || item instanceof SStruct ? this.tagFromId(item, idArg) : item });
+      });
+    });
+    return out;
+  }
+  tagFromId(item, idArg) {
+    try { return idArg !== undefined ? this.run(() => this.api.call(idArg, [item])) : this.run(() => this.api.getMember(item, "id")); } catch { return item; }
+  }
+
+  /** List and Form: rows in inset-grouped cards (or plain rows), Section headers and footers, swipe to delete. */
+  list(v, ctx) {
+    const form = v.kind === "Form";
+    const style = ctx.listStyle ?? (form ? "grouped" : "insetGrouped");
+    const plain = style === "plain";
+    const lctx = { ...ctx, list: true, axis: "h" };
+    const sections = [];
+    let loose = null;
+    const addRow = (row) => { if (!loose) { loose = { header: null, footer: null, rows: [] }; sections.push(loose); } loose.rows.push(row); };
+    const data = arg(v, null, 0);
+    const content = arg(v, null, "closure");
+    const walk = (vals, c) => {
+      vals.forEach((k, i) => {
+        const p = `${c.path}.${i}`;
+        if (k instanceof SView && k.kind === "Section" && !k.mods.length) {
+          loose = null;
+          const header = arg(k, "header") ?? (typeof arg(k, null, 0) === "string" ? arg(k, null, 0) : undefined);
+          const footer = arg(k, "footer");
+          const sec = { header, footer, rows: [], path: p };
+          sections.push(sec);
+          const saved = loose; loose = sec;
+          walk(this.flat(this.builder(arg(k, null, "closure") ?? arg(k, "content"))), { ...c, path: p });
+          loose = saved === sec ? null : null;
+          return;
+        }
+        if (k instanceof SView && k.kind === "ForEach") {
+          for (const r of this.forEach(k, { ...lctx, path: p })) addRow(r);
+          return;
+        }
+        if (k instanceof SView && (k.kind === "Group" || k.kind === "__group") && !k.mods.length) { walk(this.flat(k.kind === "Group" ? this.builder(arg(k, null, "closure")) : k), { ...c, path: p }); return; }
+        addRow({ el: this.view(k, { ...lctx, path: p }) });
+      });
+    };
+    if (data !== undefined && !(data instanceof SFunc)) {
+      // List(items) { item in … }
+      const fe = new SView("ForEach", [{ label: null, v: data }, ...(arg(v, "id") !== undefined ? [{ label: "id", v: arg(v, "id") }] : []), { label: null, v: content }]);
+      walk([fe], { ...ctx, path: `${ctx.path}.L` });
+    } else walk(this.flat(this.builder(content)), ctx);
+
+    const el = h("div", { class: `sui-list ${plain ? "plain" : "grouped"} sui-grow-both`, "data-sk": ctx.path });
+    for (const s of sections) {
+      const sec = h("div", { class: "sui-section" });
+      if (s.header !== undefined && s.header !== null) sec.append(h("div", { class: "section-header" }, ...this.headerEls(s.header, { ...ctx, path: `${s.path}.h` })));
+      const cells = h("div", { class: plain ? "sui-plain-rows" : "cells" });
+      for (const r of s.rows) cells.append(this.row(r, ctx));
+      if (s.rows.length) sec.append(cells);
+      if (s.footer !== undefined && s.footer !== null) sec.append(h("div", { class: "section-footer" }, ...this.headerEls(s.footer, { ...ctx, path: `${s.path}.f` })));
+      el.append(sec);
+    }
+    return el;
+  }
+
+  row(r, ctx) {
+    const c = r.el;
+    const row = h("div", { class: "row sui-row" }, c);
+    if (c.classList.contains("sui-navlink") || c.classList.contains("sui-button") || c.classList.contains("sui-menu")) {
+      row.classList.add("tappable");
+      row.onclick = (e) => { if (e.target === row) c.click(); };
+    }
+    const swipe = [];
+    if (r.onDelete) swipe.push({ label: "Delete", role: "destructive", run: () => this.act(r.onDelete, [new SArray([BigInt(r.index)])]) });
+    const sa = c.__swipe;
+    if (sa) swipe.unshift(...sa);
+    if (swipe.length) this.swipeable(row, swipe);
+    if (c.__rowBg) row.style.background = c.__rowBg;
+    if (c.__noSeparator) row.classList.add("sui-nosep");
+    return row;
+  }
+
+  /** A Section header or footer: a string, a view, or a `header: { … }` closure. */
+  headerEls(v, ctx) {
+    if (v instanceof SFunc || v instanceof SBuiltin) return this.children(v, ctx, "h");
+    if (v instanceof SView || v instanceof SStruct) return [this.view(v, ctx)];
+    return [str(v, this)];
+  }
+
+  swipeable(row, actions) {
+    const tray = h("div", { class: "sui-swipe-tray" }, actions.map((a) => h("button", { class: `sui-swipe-btn ${a.role ?? ""}`, style: a.tint ? { background: a.tint } : null, onclick: (e) => { e.stopPropagation(); a.run(); } }, a.label)));
+    row.append(tray);
+    row.classList.add("sui-swipeable");
+    let x0 = null, dx = 0, open = false;
+    const set = (x) => { row.style.setProperty("--dx", `${x}px`); };
+    row.addEventListener("pointerdown", (e) => { if (/** @type {HTMLElement} */ (e.target).closest(".sui-swipe-btn")) return; x0 = e.clientX; dx = 0; });
+    row.addEventListener("pointermove", (e) => { if (x0 === null) return; dx = Math.min(0, e.clientX - x0 + (open ? -tray.offsetWidth : 0)); if (Math.abs(e.clientX - x0) > 6) { row.classList.add("dragging"); set(dx); } });
+    const end = () => { if (x0 === null) return; x0 = null; row.classList.remove("dragging"); open = dx < -40; set(open ? -tray.offsetWidth : 0); };
+    row.addEventListener("pointerup", end); row.addEventListener("pointerleave", end);
+    row.addEventListener("contextmenu", (e) => { e.preventDefault(); open = !open; set(open ? -tray.offsetWidth : 0); });
+  }
+
+  grid(v, ctx) {
+    const kids = this.flat(this.builder(arg(v, null, "closure")));
+    const cols = listOf(arg(v, "columns") ?? arg(v, "rows"), this);
+    const els = [];
+    for (const [i, k] of kids.entries()) {
+      if (k instanceof SView && k.kind === "ForEach") els.push(...this.forEach(k, { ...ctx, path: `${ctx.path}.${i}` }).map((x) => x.el));
+      else els.push(this.view(k, { ...ctx, path: `${ctx.path}.${i}`, axis: "v" }));
+    }
+    const el = h("div", { class: "sui-grid sui-grow-w" }, ...els);
+    const tracks = cols.map((g) => {
+      const kind = g instanceof SSym ? g.args?.[0]?.v : null;
+      const name = symName(kind);
+      if (name === "fixed") return `${num(kind.args?.[0]?.v) ?? 100}px`;
+      if (name === "adaptive") return `repeat(auto-fill, minmax(${num(kind.args?.find((x) => x.label === "minimum")?.v) ?? 80}px, 1fr))`;
+      return "minmax(0, 1fr)";
+    });
+    if (v.kind === "Grid") el.style.display = "grid", el.style.gridTemplateColumns = "auto";
+    else el.style.gridTemplateColumns = tracks.length ? tracks.join(" ") : "repeat(auto-fill, minmax(80px, 1fr))";
+    const sp = num(arg(v, "spacing"));
+    el.style.gap = `${sp ?? 8}px`;
+    return el;
+  }
+
+  // ------------------------------------------------------------------ controls
+  button(v, ctx) {
+    const action = arg(v, "action") ?? (typeof arg(v, null, 0) === "string" || arg(v, "systemImage") !== undefined ? arg(v, null, "closure") : arg(v, null, 1) instanceof SFunc ? arg(v, null, 0) : null);
+    let labelEls;
+    const title = arg(v, null, 0);
+    if (v.kind === "EditButton") labelEls = [h("span", { text: "Edit" })];
+    else if (typeof title === "string" || title instanceof SSym) {
+      labelEls = arg(v, "systemImage") !== undefined && !ctx.list
+        ? [sfIcon(str(arg(v, "systemImage"), this), 20), ctx.inToolbar ? null : h("span", { text: str(title, this) })]
+        : [arg(v, "systemImage") !== undefined ? sfIcon(str(arg(v, "systemImage"), this), 20) : null, h("span", { text: str(title, this) })];
+    } else {
+      const lab = arg(v, "label") ?? (arg(v, "action") !== undefined ? arg(v, null, "closure") : null);
+      labelEls = lab ? this.children(lab, ctx, "h") : [h("span", { text: v.kind })];
+    }
+    const role = symName(arg(v, "role"));
+    const style = ctx.inToolbar ? "toolbar" : ctx.list ? "row" : ctx.buttonStyle ?? "automatic";
+    const btn = h("button", { type: "button", class: `sui-button ${style}${role ? " " + role : ""}`, disabled: ctx.disabled },
+      ...labelEls.filter(Boolean));
+    if (ctx.tint) btn.style.setProperty("--tint", ctx.tint);
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      if (ctx.alertClose) ctx.alertClose();
+      if (action) this.act(action); else this.render();
+    };
+    return btn;
+  }
+
+  menu(v, ctx) {
+    const title = arg(v, null, 0);
+    const content = arg(v, "content") ?? (typeof title === "string" ? arg(v, null, "closure") : arg(v, null, 0));
+    const label = arg(v, "label");
+    const btn = h("button", { type: "button", class: "sui-button sui-menu automatic" },
+      ...(label ? this.children(label, ctx, "h") : [h("span", { text: str(title, this) })]));
+    btn.onclick = (e) => { e.stopPropagation(); this.openMenu = { path: ctx.path }; this.render(); };
+    if (this.openMenu?.path === ctx.path) this.presented.push({ kind: "menu", content, ctx });
+    return btn;
+  }
+
+  toggle(v, ctx) {
+    const b = arg(v, "isOn");
+    const on = truthy(b?.get());
+    const input = h("input", { type: "checkbox", class: "ios-switch", role: "switch", checked: on, disabled: ctx.disabled, "data-k": ctx.path });
+    if (ctx.tint) input.style.setProperty("--tint", ctx.tint);
+    input.onchange = () => { b?.set(input.checked); this.render(); };
+    const lab = typeof arg(v, null, 0) === "string" ? [h("span", { class: "sui-text grow", text: arg(v, null, 0) })] : arg(v, null, "closure") ? this.children(arg(v, null, "closure"), ctx, "h") : [];
+    if (ctx.toggleStyle === "button") {
+      const btn = h("button", { type: "button", class: `sui-button ${on ? "borderedProminent" : "bordered"}` }, ...lab);
+      btn.onclick = () => { b?.set(!on); this.render(); };
+      return btn;
+    }
+    const el = h("label", { class: "sui-control sui-grow-w" }, ...(ctx.labelsHidden ? [] : lab), h("span", { class: "grow" }), input);
+    return el;
+  }
+
+  textField(v, ctx) {
+    const b = arg(v, "text") ?? arg(v, "value");
+    const prompt = str(arg(v, "prompt") ?? arg(v, null, 0), this);
+    const cur = b?.get();
+    const isNum = typeof cur === "bigint" || typeof cur === "number";
+    const input = h("input", { class: "ios-field sui-field", type: v.kind === "SecureField" ? "password" : isNum ? "text" : "text", placeholder: prompt, "aria-label": prompt, "data-k": ctx.path, disabled: ctx.disabled });
+    input.value = cur === undefined || cur === NIL ? "" : str(cur, this);
+    if (isNum) input.inputMode = "decimal";
+    input.oninput = () => {
+      if (!b) return;
+      if (typeof cur === "bigint") { if (/^-?\d+$/.test(input.value)) b.set(BigInt(input.value)); else if (input.value === "") b.set(0n); }
+      else if (typeof cur === "number") { const n = Number(input.value); if (!Number.isNaN(n)) b.set(n); }
+      else b.set(input.value);
+      this.render();
+    };
+    const submit = ctx.onSubmit;
+    input.onkeydown = (e) => { if (e.key === "Enter" && submit) { e.preventDefault(); this.act(submit); } };
+    const rounded = ctx.fieldStyle === "roundedBorder";
+    return h("label", { class: `sui-textfield sui-grow-w${ctx.list ? " in-list" : ""}${rounded ? " rounded" : ""}` }, input);
+  }
+
+  stepper(v, ctx) {
+    const b = arg(v, "value");
+    const range = arg(v, "in");
+    const step = arg(v, "step");
+    const inc = arg(v, "onIncrement"), dec = arg(v, "onDecrement");
+    const change = (dir) => {
+      if (inc || dec) { this.act(dir > 0 ? inc : dec); return; }
+      if (!b) return;
+      const cur = b.get();
+      const isInt = typeof cur === "bigint";
+      let n = Number(cur) + dir * Number(step ?? 1);
+      if (range instanceof SRange) { const lo = Number(range.lo), hi = Number(range.hi) - (range.closed ? 0 : 1); n = Math.max(lo, Math.min(hi, n)); }
+      b.set(isInt ? BigInt(Math.round(n)) : n);
+      this.render();
+    };
+    const lab = typeof arg(v, null, 0) === "string" ? [h("span", { class: "sui-text grow", text: arg(v, null, 0) })] : arg(v, "label") ? this.children(arg(v, "label"), ctx, "h") : arg(v, null, "closure") ? this.children(arg(v, null, "closure"), ctx, "h") : [];
+    const st = h("span", { class: "stepper" },
+      h("button", { type: "button", "aria-label": "Decrement", disabled: ctx.disabled, onclick: (e) => { e.stopPropagation(); change(-1); } }, icon("minus", { size: 17, weight: 2.4 })),
+      h("button", { type: "button", "aria-label": "Increment", disabled: ctx.disabled, onclick: (e) => { e.stopPropagation(); change(1); } }, icon("plus", { size: 17, weight: 2.4 })));
+    return h("div", { class: "sui-control sui-grow-w" }, ...lab, h("span", { class: "grow" }), st);
+  }
+
+  slider(v, ctx) {
+    const b = arg(v, "value");
+    const range = arg(v, "in");
+    const step = num(arg(v, "step"));
+    const [lo, hi] = range instanceof SRange ? [Number(range.lo), Number(range.hi)] : [0, 1];
+    const cur = Number(b?.get() ?? 0);
+    const input = h("input", { type: "range", class: "ios-slider", min: lo, max: hi, step: step ?? "any", value: cur, "data-k": ctx.path, disabled: ctx.disabled });
+    input.value = String(cur);
+    input.style.setProperty("--v", `${((cur - lo) / (hi - lo || 1)) * 100}%`);
+    input.oninput = () => { const n = Number(input.value); b?.set(typeof b.get() === "bigint" ? BigInt(Math.round(n)) : n); this.render(); };
+    return h("div", { class: "sui-control sui-grow-w" }, input);
+  }
+
+  picker(v, ctx) {
+    const b = arg(v, "selection");
+    const title = arg(v, null, 0);
+    const opts = [];
+    const content = arg(v, "content") ?? arg(v, null, "closure");
+    this.flat(this.builder(content)).forEach((k, i) => {
+      if (k instanceof SView && k.kind === "ForEach") {
+        for (const r of this.forEach(k, { ...ctx, path: `${ctx.path}.o${i}` })) opts.push({ el: r.el, tag: r.el.__tag !== undefined ? r.el.__tag : r.tagValue });
+      } else {
+        const el = this.view(k, { ...ctx, path: `${ctx.path}.o${i}` });
+        opts.push({ el, tag: el.__tag });
+      }
+    });
+    const cur = b?.get();
+    const idx = opts.findIndex((o) => o.tag !== undefined && this.api.equals(o.tag, cur));
+    const choose = (i) => { if (opts[i]?.tag !== undefined) { b?.set(opts[i].tag); this.render(); } };
+    const style = ctx.pickerStyle ?? (ctx.list ? "menu" : "menu");
+    const label = typeof title === "string" ? title : "";
+    if (style === "segmented") {
+      return h("div", { class: "seg sui-grow-w" }, opts.map((o, i) => h("button", { type: "button", class: i === idx ? "on" : "", onclick: () => choose(i) }, o.el.textContent)));
+    }
+    if (style === "inline" || style === "wheel" || style === "radioGroup") {
+      return h("div", { class: "sui-inline-picker sui-grow-w" }, opts.map((o, i) => h("button", { type: "button", class: "sui-inline-opt", onclick: () => choose(i) }, h("span", { class: "grow", text: o.el.textContent }), i === idx ? icon("checkmark", { size: 16, weight: 2.6 }) : null)));
+    }
+    const select = h("select", { class: "sui-select", "aria-label": label || "Picker", "data-k": ctx.path, disabled: ctx.disabled },
+      opts.map((o, i) => h("option", { value: String(i), text: o.el.textContent, selected: i === idx })));
+    if (idx < 0) select.append(h("option", { value: "-1", text: "", selected: true }));
+    select.onchange = () => choose(Number(select.value));
+    return h("label", { class: "sui-control sui-grow-w" }, label && !ctx.labelsHidden ? h("span", { class: "sui-text grow", text: label }) : h("span", { class: "grow" }), select);
+  }
+
+  datePicker(v, ctx) {
+    const b = arg(v, "selection");
+    const cur = b?.get();
+    const t = cur instanceof SSym && cur.t !== undefined ? cur.t : Date.now();
+    const comps = arg(v, "displayedComponents");
+    const onlyTime = symName(comps) === "hourAndMinute";
+    const d = new Date(t);
+    const pad = (n) => String(n).padStart(2, "0");
+    const input = h("input", { type: onlyTime ? "time" : "date", class: "sui-date", "data-k": ctx.path });
+    input.value = onlyTime ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    input.onchange = () => {
+      const nd = new Date(t);
+      if (onlyTime) { const [hh, mm] = input.value.split(":").map(Number); nd.setHours(hh, mm); }
+      else { const [y, m, dd] = input.value.split("-").map(Number); nd.setFullYear(y, m - 1, dd); }
+      b?.set(dateVal(nd.getTime()));
+      this.render();
+    };
+    return h("label", { class: "sui-control sui-grow-w" }, h("span", { class: "sui-text grow", text: str(arg(v, null, 0), this) }), input);
+  }
+
+  // ------------------------------------------------------------------ navigation
+  /** NavigationStack: a root page plus pushed pages (links, values, isPresented destinations). */
+  navStack(v, ctx) {
+    const key = ctx.path;
+    const pathBox = arg(v, "path");
+    let entries = this.nav.get(key);
+    if (!entries) { entries = []; this.nav.set(key, entries); }
+    const nav = { key, entries, pathBox, destinations: [], links: new Map(), flags: [] };
+    const stackEl = h("div", { class: "stack sui-stack" });
+    const content = arg(v, null, "closure") ?? arg(v, "root");
+    const pages = [];
+    const pageFor = (makeKids, i, pctx) => {
+      const page = { title: null, display: null, toolbar: [], hideBack: false, search: null, bottom: [] };
+      const c = { ...pctx, page, nav, path: `${key}~${i}`, dismiss: i > 0 ? () => this.pop(nav, i) : pctx.dismiss, axis: "v" };
+      const kids = makeKids(c);
+      return { page, el: this.pageBody(kids, c, i) };
+    };
+    // the root page
+    pages.push(pageFor((c) => this.flat(this.builder(content)).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } })), 0, ctx));
+    // pushed pages: the path binding drives them when there is one
+    const valueEntries = pathBox ? listOf(pathBox.get(), this).map((val) => ({ value: val })) : null;
+    const all = valueEntries ? [...valueEntries, ...entries.filter((e) => !("value" in e))] : entries;
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      let make = null;
+      if (e.link) { const dest = nav.links.get(e.link); if (dest) make = (c) => this.flat(dest()).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } })); }
+      else if ("value" in e) {
+        const d = this.destinationFor(nav, e.value);
+        if (d) make = (c) => this.flat(this.builder(d, [e.value])).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } }));
+      } else if (e.flag) {
+        const fl = nav.flags.find((x) => x.key === e.flag);
+        if (fl && truthy(fl.box.get())) make = (c) => this.flat(this.builder(fl.content)).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } }));
+      }
+      if (!make) { all.splice(i); if (!pathBox) entries.splice(i); break; }
+      pages.push(pageFor(make, i + 1, ctx));
+    }
+    // isPresented destinations that turned on push themselves
+    for (const fl of nav.flags) if (truthy(fl.box.get()) && !entries.some((e) => e.flag === fl.key)) { entries.push({ flag: fl.key }); this.pending.push(() => {}); }
+    const depth = pages.length;
+    const was = this.lastDepth.get(key) ?? depth;
+    this.lastDepth.set(key, depth);
+    pages.forEach((p, i) => {
+      const prev = pages[i - 1];
+      const pageEl = this.pageChrome(p, prev, i, nav);
+      if (i < depth - 1) pageEl.hidden = true;
+      if (i === depth - 1 && depth > was) pageEl.classList.add("enter");
+      stackEl.append(pageEl);
+    });
+    const root = h("div", { class: "sui-navstack sui-fullscreen sui-grow-both" }, stackEl);
+    return root;
+  }
+
+  pop(nav, i) {
+    // close page i (and everything above it)
+    if (nav.pathBox) {
+      const arr = nav.pathBox.get();
+      if (arr instanceof SArray) { const keep = Math.max(0, i - 1); const n = arr.items.length; if (n > keep) { arr.items.splice(keep); nav.pathBox.set(arr); } }
+    }
+    const local = nav.entries;
+    const start = nav.pathBox ? Math.max(0, i - 1 - listOf(nav.pathBox.get(), this).length) : i - 1;
+    for (const e of local.slice(Math.max(0, start))) if (e.flag) { const fl = nav.flags.find((x) => x.key === e.flag); fl?.box.set(false); }
+    local.splice(Math.max(0, start));
+    this.render();
+  }
+
+  registerDestination(m, ctx) {
+    const nav = ctx.nav;
+    if (!nav) return;
+    const isP = m.args.find((x) => x.label === "isPresented")?.v;
+    const content = m.args.find((x) => x.label === "destination")?.v ?? m.args[m.args.length - 1]?.v;
+    if (isP) { nav.flags.push({ key: `${ctx.path}:dest`, box: isP, content }); return; }
+    const forType = m.args.find((x) => x.label === "for")?.v;
+    nav.destinations.push({ type: typeName(forType), content });
+  }
+  destinationFor(nav, value) {
+    const t = this.api.typeDesc(value);
+    return (nav.destinations.find((d) => d.type === t) ?? nav.destinations.find((d) => d.type && value?.def?.name === d.type) ?? nav.destinations[0])?.content;
+  }
+
+  pageBody(items, c, i) {
+    const els = items.map(({ k, c: cc }) => this.view(k, { ...cc, axis: "v" }));
+    return els;
+  }
+
+  pageChrome(p, prev, i, nav) {
+    const page = p.page;
+    const els = p.el;
+    const isList = els.length === 1 && (els[0].classList.contains("sui-list") || els[0].classList.contains("sui-scroll"));
+    const large = page.title && page.display !== "inline" && (page.display === "large" || page.display === null);
+    const navbar = h("header", { class: `navbar${large ? " large" : ""}` });
+    const left = h("div", { class: "nav-side" }), right = h("div", { class: "nav-side right" });
+    if (i > 0 && !page.hideBack) left.append(h("button", { class: "bar-btn lg", "aria-label": "Back", onclick: () => this.pop(nav, i) }, icon("chevron.left", { weight: 2.4 })));
+    for (const t of page.toolbar) (t.placement === "left" ? left : t.placement === "principal" ? null : right)?.append(t.el);
+    const principal = page.toolbar.find((t) => t.placement === "principal");
+    navbar.append(left, principal ? h("div", { class: "nav-title" }, principal.el) : h("div", { class: "nav-title", text: page.title ?? "" }), right);
+    const scroll = h("div", { class: "scroll sui-page-scroll", "data-sk": `${nav.key}~${i}` });
+    if (large) scroll.append(h("div", { class: "large-title", text: page.title }));
+    if (page.search) scroll.append(page.search);
+    const body = h("div", { class: `sui-page-body${isList ? " list" : ""}` }, ...els);
+    scroll.append(body);
+    scroll.addEventListener("scroll", () => navbar.classList.toggle("scrolled", scroll.scrollTop > 8), { passive: true });
+    const pageEl = h("div", { class: `page sui-page${isList ? "" : " plain"}` }, navbar, scroll);
+    if (page.bottom.length) pageEl.append(h("div", { class: "sui-bottombar lg" }, ...page.bottom));
+    return pageEl;
+  }
+
+  navLink(v, ctx) {
+    const title = arg(v, null, 0);
+    const value = arg(v, "value");
+    const dest = arg(v, "destination");
+    const closure = arg(v, null, "closure");
+    const labelF = arg(v, "label");
+    // NavigationLink("Title") { Dest }  ·  NavigationLink(destination: Dest) { Label }  ·  NavigationLink { Dest } label: { Label }  ·  (value:) { Label }
+    let labelEls, destMake = null;
+    if (typeof title === "string" || title instanceof SSym) {
+      labelEls = [h("span", { class: "sui-text", text: str(title, this) })];
+      if (dest !== undefined) destMake = () => dest;
+      else if (closure && value === undefined) destMake = () => this.builder(closure);
+    } else {
+      const lab = labelF ?? (dest !== undefined || value !== undefined ? closure : null);
+      labelEls = lab ? this.children(lab, ctx, "h") : [h("span", { text: "Link" })];
+      if (dest !== undefined) destMake = () => dest;
+      else if (labelF && closure) destMake = () => this.builder(closure);
+    }
+    const nav = ctx.nav;
+    const linkKey = ctx.path;
+    if (nav && destMake) nav.links.set(linkKey, destMake);
+    const el = h("button", { type: "button", class: `sui-navlink${ctx.list ? " in-list" : ""}`, disabled: ctx.disabled }, ...labelEls);
+    if (ctx.list) el.append(h("span", { class: "grow" }), h("span", { class: "chev" }, icon("chevron.right", { size: 15, weight: 3.4 })));
+    el.onclick = (e) => {
+      e.stopPropagation();
+      if (!nav) return;
+      if (value !== undefined) {
+        if (nav.pathBox) { const arr = nav.pathBox.get(); if (arr instanceof SArray) { arr.items.push(value); nav.pathBox.set(arr); } }
+        else nav.entries.push({ value });
+      } else if (destMake) {
+        // links on the page below the top one replace what was pushed after them
+        const pageIdx = Number(/~(\d+)/.exec(linkKey.slice(nav.key.length))?.[1] ?? 0);
+        nav.entries.splice(pageIdx);
+        nav.entries.push({ link: linkKey });
+      }
+      this.render();
+    };
+    return el;
+  }
+
+  tabView(v, ctx) {
+    const b = arg(v, "selection");
+    const kids = this.flat(this.builder(arg(v, null, "closure")));
+    const tabs = kids.map((k, i) => {
+      let label = null, sym = null, tag = i;
+      if (k instanceof SView && k.kind === "Tab") { label = str(arg(k, null, 0), this); sym = arg(k, "systemImage") !== undefined ? str(arg(k, "systemImage"), this) : null; if (arg(k, "value") !== undefined) tag = arg(k, "value"); }
+      const mods = k instanceof SView ? k.mods : [];
+      const ti = mods.find((m) => m.name === "tabItem");
+      if (ti) {
+        const items = this.flat(this.builder(ti.args[0]?.v));
+        for (const it of items) {
+          if (it instanceof SView && it.kind === "Label") { label = str(arg(it, null, 0), this); sym = arg(it, "systemImage") !== undefined ? str(arg(it, "systemImage"), this) : sym; }
+          else if (it instanceof SView && it.kind === "Text") label = str(arg(it, null, 0), this);
+          else if (it instanceof SView && it.kind === "Image") sym = str(arg(it, "systemName"), this);
+        }
+      }
+      const tg = mods.find((m) => m.name === "tag");
+      if (tg) tag = tg.args[0]?.v;
+      const badge = mods.find((m) => m.name === "badge")?.args[0]?.v;
+      return { k, label: label ?? `Tab ${i + 1}`, sym: sym ?? "circle", tag, badge };
+    });
+    const key = ctx.path;
+    const cur = b ? b.get() : this.sel.get(key) ?? tabs[0]?.tag;
+    let idx = tabs.findIndex((t) => this.api.equals(t.tag, cur) || t.tag === cur);
+    if (idx < 0) idx = 0;
+    const t = tabs[idx];
+    const page = t ? this.view(t.k, { ...ctx, path: `${key}.t${idx}`, axis: "v" }) : h("div");
+    const content = page.classList.contains("sui-fullscreen") ? page : h("div", { class: "sui-safe tabbed" }, page);
+    const bar = h("nav", { class: "tabbar lg" }, tabs.map((x, i) => h("button", { type: "button", class: `tab${i === idx ? " on" : ""}`, onclick: () => { if (b) b.set(x.tag); else this.sel.set(key, x.tag); this.render(); } },
+      sfIcon(x.sym, 26), h("span", { text: x.label }), x.badge !== undefined && x.badge !== NIL ? h("i", { class: "sui-badge", text: str(x.badge, this) }) : null)));
+    return h("div", { class: "sui-tabview sui-fullscreen sui-grow-both" }, content, bar);
+  }
+
+  // ------------------------------------------------------------------ modifiers
+  mods(el, v, ctx) {
+    let cur = el;
+    const wrap = (cls = "sui-wrap") => {
+      const w = h("div", { class: cls }, cur);
+      for (const c of ["sui-grow-w", "sui-grow-h", "sui-grow-both", "sui-fullscreen"]) if (cur.classList.contains(c)) w.classList.add(c);
+      if (cur.__tag !== undefined) w.__tag = cur.__tag;
+      for (const k of ["__swipe", "__rowBg", "__noSeparator"]) if (cur[k] !== undefined) w[k] = cur[k];
+      cur = w;
+      return w;
+    };
+    for (const m of v.mods) {
+      const a0 = m.args[0]?.v;
+      const named = (l) => m.args.find((x) => x.label === l)?.v;
+      switch (m.name) {
+        case "padding": {
+          const w = wrap();
+          const n = m.args.find((x) => typeof x.v === "bigint" || typeof x.v === "number")?.v;
+          const edges = m.args.find((x) => x.v instanceof SSym)?.v;
+          const size = n !== undefined ? `${Number(n)}px` : "16px";
+          const e = symName(edges);
+          const sides = { top: 0, bottom: 0, leading: 0, trailing: 0 };
+          if (!edges || e === "all") Object.keys(sides).forEach((k) => (sides[k] = 1));
+          else if (e === "horizontal") sides.leading = sides.trailing = 1;
+          else if (e === "vertical") sides.top = sides.bottom = 1;
+          else if (e in sides) sides[e] = 1;
+          if (edges instanceof SSym && edges.args) for (const x of edges.args) { const nm = symName(x.v); if (nm in sides) sides[nm] = 1; if (nm === "horizontal") sides.leading = sides.trailing = 1; if (nm === "vertical") sides.top = sides.bottom = 1; }
+          w.style.padding = ["top", "trailing", "bottom", "leading"].map((k) => (sides[k] ? size : "0")).join(" ");
+          break;
+        }
+        case "frame": {
+          const w = wrap("sui-frame");
+          const px = (l) => { const x = named(l); return x === undefined || x === NIL ? null : isInf(x) ? Infinity : num(x); };
+          const W = px("width"), H = px("height"), maxW = px("maxWidth"), maxH = px("maxHeight"), minW = px("minWidth"), minH = px("minHeight");
+          if (W !== null) { w.style.width = `${W}px`; w.style.flex = "none"; }
+          if (H !== null) { w.style.height = `${H}px`; w.style.flex = "none"; }
+          if (minW !== null) w.style.minWidth = `${minW}px`;
+          if (minH !== null) w.style.minHeight = `${minH}px`;
+          if (maxW === Infinity) { w.classList.add(H !== null || maxH === Infinity ? "sui-grow-both" : "sui-grow-w"); } else if (maxW !== null) w.style.maxWidth = `${maxW}px`;
+          if (maxH === Infinity) { w.classList.add(maxW === Infinity || W !== null ? "sui-grow-both" : "sui-grow-h"); } else if (maxH !== null) w.style.maxHeight = `${maxH}px`;
+          if (W !== null && H !== null) for (const c of ["sui-grow-w", "sui-grow-h", "sui-grow-both"]) w.classList.remove(c);
+          else if (W !== null) { w.classList.remove("sui-grow-w"); if (w.classList.contains("sui-grow-both")) { w.classList.remove("sui-grow-both"); w.classList.add("sui-grow-h"); } }
+          else if (H !== null) { w.classList.remove("sui-grow-h"); if (w.classList.contains("sui-grow-both")) { w.classList.remove("sui-grow-both"); w.classList.add("sui-grow-w"); } }
+          const [y, x] = zAlign(symName(named("alignment")));
+          w.style.alignItems = x; w.style.justifyContent = y;
+          // shapes and colours fill their frame
+          if (el.classList.contains("sui-shape")) cur.firstChild.classList.add("sui-fill");
+          break;
+        }
+        case "background": {
+          const c = a0 instanceof SView || a0 instanceof SStruct ? null : colorOf(a0, this);
+          const content = a0 instanceof SFunc ? this.flat(this.builder(a0)) : a0 instanceof SView || a0 instanceof SStruct ? [a0] : null;
+          if (c) { cur.style.background = c; break; }
+          if (content?.length) {
+            const host = cur.classList.contains("sui-wrap") || cur.classList.contains("sui-frame") ? cur : wrap();
+            host.classList.add("sui-has-bg");
+            const bg = h("div", { class: "sui-bg" }, ...content.map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.bg${i}`, axis: "z" })));
+            host.prepend(bg);
+          }
+          break;
+        }
+        case "overlay": {
+          const content = a0 instanceof SFunc ? this.flat(this.builder(a0)) : a0 instanceof SView || a0 instanceof SStruct ? [a0] : [];
+          const host = cur.classList.contains("sui-wrap") ? cur : wrap();
+          host.classList.add("sui-has-bg");
+          const [y, x] = zAlign(symName(named("alignment")));
+          const ov = h("div", { class: "sui-overlay", style: { alignItems: y, justifyContent: x } }, ...content.map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.ov${i}`, axis: "z" })));
+          host.append(ov);
+          break;
+        }
+        case "foregroundStyle": case "foregroundColor": {
+          const c = colorOf(a0, this);
+          if (c) { cur.style.color = c; if (el.classList.contains("sui-shape") && cur === el) el.style.background = c; }
+          else if (a0 instanceof SView && /Gradient$/.test(a0.kind)) { cur.style.backgroundImage = gradientCss(a0, this); cur.classList.add("sui-gradient-text"); }
+          break;
+        }
+        case "fill": {
+          const c = colorOf(a0, this);
+          if (el.classList.contains("sui-shape")) { el.style.background = c ?? (a0 instanceof SView ? gradientCss(a0, this) : el.style.background); }
+          break;
+        }
+        case "stroke": case "strokeBorder": {
+          const c = colorOf(a0, this) ?? "var(--label)";
+          const lw = num(named("lineWidth")) ?? num(m.args[1]?.v) ?? 1;
+          if (el.classList.contains("sui-shape")) { el.style.background = "transparent"; el.style.boxShadow = `inset 0 0 0 ${lw}px ${c}`; }
+          break;
+        }
+        case "font": cur.style.font = fontCss(a0, this) ?? ""; cur.classList.add("sui-font"); break;
+        case "fontWeight": cur.style.fontWeight = String(WEIGHTS[symName(a0)] ?? 600); break;
+        case "bold": if (a0 !== false) cur.style.fontWeight = "700"; break;
+        case "italic": cur.style.fontStyle = "italic"; break;
+        case "underline": cur.style.textDecoration = "underline"; break;
+        case "strikethrough": if (a0 !== false) cur.style.textDecoration = "line-through"; break;
+        case "fontDesign": cur.style.fontFamily = designFont(symName(a0)); break;
+        case "monospaced": case "monospacedDigit": cur.style.fontVariantNumeric = "tabular-nums"; if (m.name === "monospaced") cur.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace"; break;
+        case "textCase": cur.style.textTransform = symName(a0) === "uppercase" ? "uppercase" : symName(a0) === "lowercase" ? "lowercase" : ""; break;
+        case "kerning": case "tracking": cur.style.letterSpacing = `${num(a0) ?? 0}px`; break;
+        case "lineLimit": if (num(a0)) { cur.style.display = "-webkit-box"; cur.style.webkitLineClamp = String(num(a0)); cur.style.webkitBoxOrient = "vertical"; cur.style.overflow = "hidden"; } break;
+        case "multilineTextAlignment": cur.style.textAlign = { leading: "left", center: "center", trailing: "right" }[symName(a0)] ?? ""; break;
+        case "lineSpacing": cur.style.lineHeight = `calc(1.3em + ${num(a0) ?? 0}px)`; break;
+        case "cornerRadius": cur.style.borderRadius = `${num(a0) ?? 0}px`; cur.style.overflow = "hidden"; break;
+        case "clipShape": case "mask": case "contentShape": {
+          if (m.name === "contentShape") break;
+          const s = a0 instanceof SView ? a0.kind : symName(a0);
+          if (/Circle|circle|Ellipse/.test(s)) cur.style.borderRadius = "50%";
+          else if (/Capsule|capsule/.test(s)) cur.style.borderRadius = "9999px";
+          else if (/RoundedRectangle/.test(s) || s === "rect") cur.style.borderRadius = `${num(a0 instanceof SView ? arg(a0, "cornerRadius") : a0?.args?.find((x) => x.label === "cornerRadius")?.v) ?? 10}px`;
+          cur.style.overflow = "hidden";
+          break;
+        }
+        case "border": { const c = colorOf(a0, this) ?? "var(--label)"; cur.style.boxShadow = `${cur.style.boxShadow ? cur.style.boxShadow + ", " : ""}inset 0 0 0 ${num(named("width")) ?? 1}px ${c}`; break; }
+        case "shadow": { const r = num(named("radius")) ?? 4, x = num(named("x")) ?? 0, y = num(named("y")) ?? 0; const c = colorOf(named("color"), this) ?? "rgba(0,0,0,.33)"; cur.style.filter = `${cur.style.filter ?? ""} drop-shadow(${x}px ${y}px ${r / 2}px ${c})`.trim(); break; }
+        case "opacity": cur.style.opacity = String(num(a0) ?? 1); break;
+        case "blur": cur.style.filter = `${cur.style.filter ?? ""} blur(${num(named("radius")) ?? num(a0) ?? 0}px)`.trim(); break;
+        case "offset": { const x = num(named("x")) ?? 0, y = num(named("y")) ?? 0; cur.style.transform = `${cur.style.transform ?? ""} translate(${x}px, ${y}px)`.trim(); cur.style.position ||= "relative"; break; }
+        case "rotationEffect": { const deg = angleDeg(a0); cur.style.transform = `${cur.style.transform ?? ""} rotate(${deg}deg)`.trim(); break; }
+        case "scaleEffect": { const s = num(a0) ?? 1; cur.style.transform = `${cur.style.transform ?? ""} scale(${s})`.trim(); break; }
+        case "zIndex": cur.style.zIndex = String(num(a0) ?? 0); cur.style.position ||= "relative"; break;
+        case "ignoresSafeArea": case "edgesIgnoringSafeArea": cur.classList.add("sui-ignore-safe"); break;
+        case "hidden": cur.style.visibility = "hidden"; break;
+        case "fixedSize": cur.style.flex = "none"; cur.style.whiteSpace = "nowrap"; break;
+        case "layoutPriority": cur.style.flexShrink = "0"; break;
+        case "aspectRatio": case "scaledToFit": case "scaledToFill": {
+          const r = num(a0);
+          if (r) cur.style.aspectRatio = String(r);
+          if (el.classList.contains("sui-icon")) cur.classList.add("sui-icon-fit");
+          break;
+        }
+        case "resizable": if (el.classList.contains("sui-icon")) el.classList.add("sui-resizable"); break;
+        case "imageScale": cur.style.fontSize = { small: "0.8em", medium: "1em", large: "1.3em" }[symName(a0)] ?? ""; break;
+        case "symbolRenderingMode": case "symbolVariant": case "renderingMode": break;
+        case "tag": cur.__tag = a0; break;
+        case "id": break;
+        case "disabled": if (truthy(a0)) { cur.classList.add("sui-disabled"); cur.querySelectorAll("button, input, select, textarea").forEach((x) => (/** @type {HTMLButtonElement} */ (x).disabled = true)); } break;
+        case "onTapGesture": {
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          const need = num(named("count")) ?? 1;
+          cur.classList.add("sui-tappable");
+          if (need === 2) cur.ondblclick = (e) => { e.stopPropagation(); this.act(f); };
+          else cur.onclick = (e) => { e.stopPropagation(); this.act(f); };
+          break;
+        }
+        case "onLongPressGesture": { const f = m.args.find((x) => x.v instanceof SFunc)?.v; cur.oncontextmenu = (e) => { e.preventDefault(); this.act(f); }; break; }
+        case "onAppear": case "task": {
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          const path = `${ctx.path}:${m.name}`;
+          const disappear = v.mods.find((x) => x.name === "onDisappear")?.args[0]?.v ?? null;
+          if (!this.appeared.has(path) && f) this.pending.push(() => this.exec(f));
+          this.appearNow.set(path, disappear);
+          break;
+        }
+        case "onDisappear": {
+          const path = `${ctx.path}:onAppear`;
+          if (!this.appearNow.has(path)) { if (!this.appeared.has(path)) this.pending.push(() => {}); this.appearNow.set(path, a0); }
+          break;
+        }
+        case "onChange": {
+          const val = named("of") ?? a0;
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          const key = `${ctx.path}:onChange:${m.args.length}`;
+          const had = this.changes.has(key);
+          const old = this.changes.get(key);
+          const now = this.api.copyVal(val);
+          this.changes.set(key, now);
+          if (had && f && !this.api.equals(old, now)) {
+            const n = f.params?.length ?? (f.node?.maxDollar ?? -1) + 1;
+            this.pending.push(() => this.exec(f, n >= 2 ? [old, now] : n === 1 ? [now] : []));
+          }
+          break;
+        }
+        case "onSubmit": {
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          cur.querySelectorAll("input").forEach((inp) => { inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); this.act(f); } }; });
+          break;
+        }
+        case "focused": {
+          const box = a0, eq = m.args[1]?.v;
+          const input = cur.querySelector("input, textarea");
+          if (input && box instanceof SBox) {
+            const want = eq !== undefined ? this.api.equals(box.get(), eq) : truthy(box.get());
+            input.addEventListener("focus", () => { const cv = box.get(); const nv = eq !== undefined ? eq : true; if (!this.api.equals(cv, nv)) { box.set(nv); } });
+            input.addEventListener("blur", () => { setTimeout(() => { if (!this.appEl.contains(document.activeElement)) { box.set(eq !== undefined ? NIL : false); } }, 0); });
+            if (want) this.focusKey = input.dataset.k;
+          }
+          break;
+        }
+        case "navigationTitle": if (ctx.page && !ctx.page.title) ctx.page.title = str(a0, this); break;
+        case "navigationBarTitleDisplayMode": case "toolbarTitleDisplayMode": if (ctx.page) ctx.page.display = symName(a0) === "inline" ? "inline" : symName(a0) === "large" ? "large" : ctx.page.display; break;
+        case "navigationBarBackButtonHidden": if (ctx.page) ctx.page.hideBack = a0 !== false; break;
+        case "toolbar": if (ctx.page && a0 instanceof SFunc) this.toolbar(a0, ctx); break;
+        case "searchable": if (ctx.page) ctx.page.search = this.searchField(named("text"), str(named("prompt") ?? "Search", this), ctx); break;
+        case "sheet": case "fullScreenCover": case "popover": case "inspector": this.sheetMod(m, ctx); break;
+        case "alert": case "confirmationDialog": this.alertMod(m, ctx); break;
+        case "swipeActions": {
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          const btns = this.flat(this.builder(f)).filter((b) => b instanceof SView && b.kind === "Button");
+          cur.__swipe = btns.map((b) => ({ label: str(arg(b, null, 0), this) || "Action", role: symName(arg(b, "role")), tint: colorOf(b.mods.find((x) => x.name === "tint")?.args[0]?.v, this), run: () => this.act(arg(b, "action") ?? arg(b, null, "closure")) }));
+          break;
+        }
+        case "contextMenu": {
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          cur.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); this.openMenu = { path: `${ctx.path}:ctx` }; this.render(); };
+          if (this.openMenu?.path === `${ctx.path}:ctx`) this.presented.push({ kind: "menu", content: f, ctx });
+          break;
+        }
+        case "listRowBackground": cur.__rowBg = colorOf(a0, this) ?? ""; break;
+        case "listRowSeparator": cur.__noSeparator = symName(a0) === "hidden"; break;
+        case "badge": if (a0 !== undefined && a0 !== NIL && !(typeof a0 === "bigint" && a0 === 0n)) { cur.append(h("span", { class: "sui-row-badge", text: str(a0, this) })); } break;
+        case "accessibilityLabel": case "accessibilityHint": cur.setAttribute("aria-label", str(a0, this)); break;
+        case "help": cur.title = str(a0, this); break;
+        case "preferredColorScheme": if (symName(a0)) this.screen.classList.toggle("dark", symName(a0) === "dark"); break;
+        case "scrollContentBackground": if (symName(a0) === "hidden") cur.classList.add("sui-no-bg"); break;
+        default: break; // animation, transition, keyboardType… have no effect in the preview
+      }
+    }
+    return cur;
+  }
+
+  toolbar(f, ctx) {
+    const items = this.flat(this.builder(f));
+    const place = (p) => {
+      const n = symName(p);
+      if (/Leading|cancellationAction|navigation$/.test(n ?? "")) return "left";
+      if (n === "principal") return "principal";
+      if (/bottomBar|status/.test(n ?? "")) return "bottom";
+      return "right";
+    };
+    for (const [i, it] of items.entries()) {
+      const tctx = { ...ctx, inToolbar: true, path: `${ctx.path}.tb${i}`, axis: "h" };
+      if (it instanceof SView && (it.kind === "ToolbarItem" || it.kind === "ToolbarItemGroup")) {
+        const p = place(arg(it, "placement"));
+        const els = this.children(arg(it, null, "closure") ?? arg(it, "content"), { ...tctx, inToolbar: p !== "bottom" }, "h");
+        for (const el of els) (p === "bottom" ? ctx.page.bottom : ctx.page.toolbar).push(p === "bottom" ? el : { el: barItem(el), placement: p });
+      } else {
+        const el = this.view(it, tctx);
+        ctx.page.toolbar.push({ el: barItem(el), placement: "right" });
+      }
+    }
+  }
+
+  searchField(box, prompt, ctx) {
+    const input = h("input", { class: "ios-field", placeholder: prompt, "aria-label": prompt, "data-k": `${ctx.path}:search` });
+    input.value = str(box?.get() ?? "", this);
+    input.oninput = () => { box?.set(input.value); this.render(); };
+    return h("label", { class: "sui-search" }, icon("magnifyingglass", { size: 17 }), input);
+  }
+
+  // ------------------------------------------------------------------ sheets, alerts, menus
+  sheetMod(m, ctx) {
+    const isP = m.args.find((x) => x.label === "isPresented")?.v;
+    const item = m.args.find((x) => x.label === "item")?.v;
+    const content = m.args.find((x) => x.v instanceof SFunc && x.label !== "onDismiss")?.v;
+    const onDismiss = m.args.find((x) => x.label === "onDismiss")?.v;
+    if (isP instanceof SBox && truthy(isP.get())) this.presented.push({ kind: m.name === "fullScreenCover" ? "cover" : "sheet", content, args: [], close: () => { isP.set(false); if (onDismiss) this.exec(onDismiss); }, ctx, key: `${ctx.path}:${m.name}` });
+    if (item instanceof SBox) { const v = item.get(); if (v !== NIL && v !== undefined) this.presented.push({ kind: m.name === "fullScreenCover" ? "cover" : "sheet", content, args: [v instanceof SOpt ? v.v : v], close: () => { item.set(NIL); if (onDismiss) this.exec(onDismiss); }, ctx, key: `${ctx.path}:${m.name}` }); }
+  }
+  alertMod(m, ctx) {
+    const title = m.args[0]?.v;
+    const isP = m.args.find((x) => x.label === "isPresented")?.v;
+    const actions = m.args.find((x) => x.label === "actions")?.v ?? m.args.find((x) => x.v instanceof SFunc && x.label !== "message")?.v;
+    const message = m.args.find((x) => x.label === "message")?.v;
+    const presenting = m.args.find((x) => x.label === "presenting")?.v;
+    if (!(isP instanceof SBox) || !truthy(isP.get())) return;
+    const pv = presenting instanceof SOpt ? presenting.v : presenting;
+    const args = presenting !== undefined ? [pv] : [];
+    this.presented.push({ kind: m.name === "alert" ? "alert" : "dialog", title: str(title, this), actions, message, args, close: () => isP.set(false), ctx });
+  }
+
+  drawPresentations() {
+    const out = [];
+    for (let i = 0; i < this.presented.length; i++) { // presenting a sheet can add more (a sheet with its own alert)
+      const p = this.presented[i];
+      if (p.kind === "sheet" || p.kind === "cover") {
+        const sctx = { ...this.rootCtx(), env: p.ctx.env, tint: p.ctx.tint, dismiss: () => { p.close(); this.render(); }, path: `${p.key}>` };
+        const kids = this.flat(this.builder(p.content, p.args));
+        const inner = h("div", { class: "sui-root" });
+        const els = kids.map((k, j) => this.view(k, { ...sctx, path: `${sctx.path}.${j}`, axis: "z" }));
+        if (els.some((e) => e.classList.contains("sui-fullscreen"))) inner.append(...els);
+        else inner.append(h("div", { class: "sui-safe sheet" }, ...els));
+        const sheet = h("div", { class: `sui-sheet ${p.kind}` }, p.kind === "sheet" ? h("div", { class: "sui-grab", "aria-hidden": "true" }) : null, inner);
+        const scrim = h("div", { class: "sui-scrim", onclick: (e) => { if (e.target === scrim && p.kind === "sheet") { p.close(); this.render(); } } }, sheet);
+        if (!this.shown?.has(p.key)) sheet.classList.add("enter");
+        out.push(scrim);
+      } else if (p.kind === "alert" || p.kind === "dialog") {
+        const actx = { ...p.ctx, list: false, inToolbar: false, buttonStyle: null, alertClose: () => p.close(), path: `${p.ctx.path}:alert` };
+        let btns = p.actions ? this.flat(this.builder(p.actions, p.args)) : [];
+        const fields = btns.filter((b) => b instanceof SView && (b.kind === "TextField" || b.kind === "SecureField"));
+        btns = btns.filter((b) => b instanceof SView && b.kind === "Button");
+        if (!btns.length) btns = [new SView("Button", [{ label: null, v: "OK" }])];
+        const msg = p.message ? this.flat(this.builder(p.message, p.args)) : [];
+        const box = h("div", { class: `alert lg sui-alert ${p.kind}`, role: "alertdialog" },
+          h("p", { text: p.title }),
+          msg.length ? h("div", { class: "sui-alert-msg" }, ...msg.map((k, j) => this.view(k, { ...actx, path: `${actx.path}.m${j}` }))) : null,
+          ...fields.map((f, j) => this.view(f, { ...actx, path: `${actx.path}.f${j}` })),
+          h("div", { class: "sui-alert-btns" }, ...btns.map((b, j) => {
+            const el = this.view(b, { ...actx, path: `${actx.path}.b${j}` });
+            el.classList.add("sui-alert-btn");
+            return el;
+          })));
+        out.push(h("div", { class: `alert-scrim sui-alert-scrim ${p.kind}` }, box));
+      } else if (p.kind === "menu") {
+        const mctx = { ...p.ctx, list: false, inToolbar: false, buttonStyle: null, alertClose: () => { this.openMenu = null; }, path: `${p.ctx.path}:menu` };
+        const items = this.flat(this.builder(p.content));
+        const menu = h("div", { class: "sui-menu-pop lg" }, ...items.map((k, j) => { const el = this.view(k, { ...mctx, path: `${mctx.path}.${j}` }); el.classList.add("sui-menu-item"); return el; }));
+        const scrim = h("div", { class: "sui-menu-scrim", onclick: (e) => { if (e.target === scrim) { this.openMenu = null; this.render(); } } }, menu);
+        out.push(scrim);
+      }
+    }
+    this.shown = new Set(this.presented.filter((p) => p.key).map((p) => p.key));
+    // a menu stays open only while it's being shown
+    if (this.openMenu && !this.presented.some((p) => p.kind === "menu")) this.openMenu = null;
+    return out;
+  }
+
+  // ------------------------------------------------------------------ charts
+  chart(v, ctx) {
+    const marks = [];
+    const collect = (vals) => {
+      for (const k of vals) {
+        if (k instanceof SView && k.kind === "ForEach") {
+          const data = listOf(arg(k, null, 0), this);
+          const f = arg(k, null, "closure");
+          for (const item of data) collect(this.flat(this.builder(f, [item])));
+        } else if (k instanceof SView && /Mark$/.test(k.kind)) {
+          const val = (l) => { const s = arg(k, l); return s instanceof SSym && s.args ? { label: str(s.args[0]?.v, this), v: s.args[1]?.v } : s !== undefined ? { label: l, v: s } : null; };
+          const fg = k.mods.find((m) => m.name === "foregroundStyle")?.args[0]?.v;
+          marks.push({ kind: k.kind, x: val("x"), y: val("y"), angle: val("angle"), color: colorOf(fg, this), byName: fg instanceof SSym && fg.args ? str(fg.args[1]?.v, this) : null });
+        }
+      }
+    };
+    const data = arg(v, null, 0);
+    if (data !== undefined && !(data instanceof SFunc)) { for (const item of listOf(data, this)) collect(this.flat(this.builder(arg(v, null, "closure"), [item]))); }
+    else collect(this.flat(this.builder(arg(v, null, "closure"))));
+    const W = 320, H = 200, pad = 28;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("class", "sui-chart");
+    const ns = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, x] of Object.entries(attrs)) e.setAttribute(k, String(x)); return e; };
+    const palette = ["#007aff", "#34c759", "#ff9500", "#af52de", "#ff2d55", "#30b0c7"];
+    const series = [...new Set(marks.map((m) => m.byName ?? ""))];
+    const colorFor = (m) => m.color ?? palette[series.indexOf(m.byName ?? "") % palette.length];
+    if (marks.some((m) => m.kind === "SectorMark")) {
+      const total = marks.reduce((s, m) => s + Number(m.angle?.v ?? 0), 0) || 1;
+      let a = -Math.PI / 2;
+      marks.forEach((m, i) => {
+        const frac = Number(m.angle?.v ?? 0) / total, a2 = a + frac * Math.PI * 2;
+        const cx = W / 2, cy = H / 2, r = 85;
+        const p = `M${cx},${cy} L${cx + r * Math.cos(a)},${cy + r * Math.sin(a)} A${r},${r} 0 ${frac > 0.5 ? 1 : 0} 1 ${cx + r * Math.cos(a2)},${cy + r * Math.sin(a2)} Z`;
+        svg.append(ns("path", { d: p, fill: m.color ?? palette[i % palette.length] }));
+        a = a2;
+      });
+      return h("div", { class: "sui-chart-wrap sui-grow-w" }, svg);
+    }
+    const xs = [...new Set(marks.map((m) => str(m.x?.v, this)))];
+    const ys = marks.map((m) => Number(m.y?.v ?? 0));
+    const maxY = Math.max(1, ...ys) * 1.1;
+    const X = (label) => pad + (xs.indexOf(label) + 0.5) * ((W - pad - 6) / Math.max(1, xs.length));
+    const Y = (n) => H - 22 - (n / maxY) * (H - 34);
+    for (let g = 0; g <= 4; g++) { const yv = (maxY / 4) * g; svg.append(ns("line", { x1: pad, x2: W - 4, y1: Y(yv), y2: Y(yv), stroke: "currentColor", "stroke-opacity": 0.12 })); const t = ns("text", { x: pad - 4, y: Y(yv) + 3, "text-anchor": "end", "font-size": 9, fill: "currentColor", opacity: 0.6 }); t.textContent = String(Math.round(yv)); svg.append(t); }
+    xs.forEach((l) => { const t = ns("text", { x: X(l), y: H - 6, "text-anchor": "middle", "font-size": 9, fill: "currentColor", opacity: 0.7 }); t.textContent = l; svg.append(t); });
+    const bw = Math.max(4, ((W - pad - 6) / Math.max(1, xs.length)) * 0.6 / Math.max(1, series.length));
+    for (const s of series) {
+      const ms = marks.filter((m) => (m.byName ?? "") === s);
+      const si = series.indexOf(s);
+      const line = ms.filter((m) => m.kind === "LineMark" || m.kind === "AreaMark");
+      if (line.length) {
+        const pts = line.map((m) => `${X(str(m.x?.v, this))},${Y(Number(m.y?.v ?? 0))}`).join(" ");
+        if (line[0].kind === "AreaMark") svg.append(ns("polygon", { points: `${X(str(line[0].x?.v, this))},${Y(0)} ${pts} ${X(str(line[line.length - 1].x?.v, this))},${Y(0)}`, fill: colorFor(line[0]), opacity: 0.3 }));
+        svg.append(ns("polyline", { points: pts, fill: "none", stroke: colorFor(line[0]), "stroke-width": 2.5, "stroke-linejoin": "round" }));
+      }
+      for (const m of ms) {
+        const x = X(str(m.x?.v, this)), y = Y(Number(m.y?.v ?? 0));
+        if (m.kind === "BarMark") svg.append(ns("rect", { x: x - (bw * series.length) / 2 + si * bw, y, width: bw, height: Y(0) - y, rx: 3, fill: colorFor(m) }));
+        if (m.kind === "PointMark") svg.append(ns("circle", { cx: x, cy: y, r: 4, fill: colorFor(m) }));
+        if (m.kind === "RuleMark") svg.append(ns("line", { x1: pad, x2: W - 4, y1: y, y2: y, stroke: colorFor(m), "stroke-dasharray": "4 3" }));
+      }
+    }
+    return h("div", { class: "sui-chart-wrap sui-grow-w" }, svg);
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+/** `#Preview { … }` becomes a function the host calls; the rest of the file is left as written. */
+function prepareSource(src) {
+  let code = src, preview = false;
+  code = code.replace(/^[ \t]*let _ = Self\._print\w*\(\)[^\n]*$/gm, ""); // a debugging aid: nothing to print here
+  const re = /#Preview(\s*\([^)]*\))?\s*\{/g;
+  let m;
+  while ((m = re.exec(code))) {
+    const open = m.index + m[0].length - 1;
+    let depth = 0, close = -1;
+    for (let i = open; i < code.length; i++) {
+      const c = code[i];
+      if (c === '"') { const j = code.indexOf('"', i + 1); if (j < 0) break; i = j; continue; }
+      if (c === "{") depth++; else if (c === "}" && --depth === 0) { close = i; break; }
+    }
+    if (close < 0) break;
+    const body = code.slice(open + 1, close);
+    const fn = preview ? "" : `@ViewBuilder func __preview() -> some View {${body}}`;
+    code = code.slice(0, m.index) + fn + code.slice(close + 1);
+    preview = true;
+    re.lastIndex = m.index + fn.length;
+  }
+  code = code.replace(/^\s*@main\s*$/m, "");
+  return { code, preview };
+}
+
+function arg(v, label, i) {
+  if (!v?.args) return undefined;
+  if (i === "closure") { // the last unlabelled closure (trailing closure), or a labelled one
+    for (let j = v.args.length - 1; j >= 0; j--) if (v.args[j].label === label && (v.args[j].v instanceof SFunc || v.args[j].v instanceof SBuiltin)) return v.args[j].v;
+    return undefined;
+  }
+  if (label !== null) return v.args.find((a) => a.label === label)?.v;
+  const unl = v.args.filter((a) => a.label === null && !(a.v instanceof SFunc));
+  return unl[i ?? 0]?.v;
+}
+const truthy = (v) => v === true || (v instanceof SOpt && truthy(v.v));
+function num(v) {
+  if (v === undefined || v === null || v === NIL) return null;
+  if (v instanceof SOpt) return num(v.v);
+  if (typeof v === "bigint") return Number(v);
+  if (typeof v === "number") return v;
+  return null;
+}
+const isInf = (v) => v === Infinity || (v instanceof SSym && v.path[v.path.length - 1] === "infinity");
+function symName(v) { return v instanceof SSym ? v.path[v.path.length - 1] : typeof v === "string" ? v : null; }
+function typeName(v) { if (v instanceof SType) return v.name; if (v instanceof SSym) return v.path[0]; return null; }
+function str(v, live) {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "string") return v;
+  if (v instanceof SBox) return str(v.get(), live);
+  if (v instanceof SView && v.kind === "Text") return str(arg(v, null, 0), live);
+  if (v instanceof SSym && v.path[0] === "Date" && v.t !== undefined) return dateFormat(v);
+  return live?.api ? live.api.describe(v) : String(v);
+}
+function listOf(v, live) {
+  if (v instanceof SBox) return listOf(v.get(), live);
+  if (v instanceof SArray) return v.items;
+  if (v instanceof SRange) { const out = []; const lo = Number(v.lo), hi = Number(v.hi) + (v.closed ? 1 : 0); for (let i = lo; i < hi && out.length < 500; i++) out.push(BigInt(i)); return out; }
+  if (v instanceof SOpt) return listOf(v.v, live);
+  if (v && typeof v === "object" && v.map instanceof Map) return [...v.map.values()].map((e) => (Array.isArray(e) ? new STuple([e[0], e[1]], ["key", "value"]) : e));
+  return [];
+}
+function colorOf(v, live) {
+  if (v === undefined || v === null || v === NIL) return null;
+  if (v instanceof SView && v.kind === "Color") {
+    const a0 = arg(v, null, 0);
+    if (typeof a0 === "string") return a0 === "AccentColor" ? "var(--tint)" : "var(--label)";
+    if (a0 instanceof SSym) return colorOf(a0, live);
+    const r = num(arg(v, "red")), g = num(arg(v, "green")), b = num(arg(v, "blue"));
+    if (r !== null) return `rgba(${r * 255},${(g ?? 0) * 255},${(b ?? 0) * 255},${num(arg(v, "opacity")) ?? 1})`;
+    const hue = num(arg(v, "hue"));
+    if (hue !== null) return `hsl(${hue * 360} ${(num(arg(v, "saturation")) ?? 1) * 100}% ${(num(arg(v, "brightness")) ?? 1) * 50}%)`;
+    const white = num(arg(v, "white"));
+    if (white !== null) return `rgb(${white * 255},${white * 255},${white * 255})`;
+    let c = "var(--label)";
+    for (const m of v.mods) if (m.name === "opacity") c = `color-mix(in srgb, ${c} ${(num(m.args[0]?.v) ?? 1) * 100}%, transparent)`;
+    return c;
+  }
+  if (v instanceof SSym) {
+    if (v.path[0] === "__hex") return String(v.args?.[0]?.v ?? "#000");
+    const last = v.path[v.path.length - 1];
+    if (last === "opacity" && v.base) return `color-mix(in srgb, ${colorOf(v.base, live) ?? "var(--label)"} ${(num(v.args?.[0]?.v) ?? 1) * 100}%, transparent)`;
+    if (last === "gradient" && v.base) return colorOf(v.base, live);
+    if (["secondary", "tertiary", "primary"].includes(last) && v.base) return COLORS[last];
+    const name = v.path.find((p) => p in COLORS);
+    if (name) {
+      let c = COLORS[name];
+      if (v.args && last === "opacity") c = `color-mix(in srgb, ${c} ${(num(v.args[0]?.v) ?? 1) * 100}%, transparent)`;
+      return c;
+    }
+    if (last === "tint") return "var(--tint)";
+    return null;
+  }
+  if (v instanceof SView && /Gradient$/.test(v.kind)) return null;
+  return null;
+}
+function gradientCss(v, live) {
+  const colors = listOf(arg(v, "colors"), live).map((c) => colorOf(c, live) ?? "transparent");
+  const g = arg(v, "gradient");
+  const cs = colors.length ? colors : g instanceof SView ? listOf(arg(g, "colors"), live).map((c) => colorOf(c, live)) : ["#007aff", "#5856d6"];
+  const dir = { top: "to top", bottom: "to bottom", leading: "to left", trailing: "to right", topLeading: "to top left", topTrailing: "to top right", bottomLeading: "to bottom left", bottomTrailing: "to bottom right" };
+  if (v.kind === "LinearGradient") return `linear-gradient(${dir[symName(arg(v, "endPoint"))] ?? "to bottom"}, ${cs.join(", ")})`;
+  if (v.kind === "AngularGradient") return `conic-gradient(${cs.join(", ")})`;
+  return `radial-gradient(circle, ${cs.join(", ")})`;
+}
+function fontCss(v, live) {
+  if (!(v instanceof SSym)) return null;
+  let size = 17, weight = 400, line = 22, family = "", style = "";
+  for (let s = v; s; s = s.base) {
+    for (const p of s.path) if (FONTS[p]) [size, weight, line] = FONTS[p];
+    const last = s.path[s.path.length - 1];
+    if (last === "system" && s.args) {
+      const sz = num(s.args.find((a) => a.label === "size")?.v ?? s.args[0]?.v);
+      if (sz !== null) { size = sz; line = Math.round(sz * 1.25); }
+      const w = s.args.find((a) => a.label === "weight")?.v; if (w) weight = WEIGHTS[symName(w)] ?? weight;
+      const d = s.args.find((a) => a.label === "design")?.v; if (d) family = designFont(symName(d));
+    }
+    if (last === "weight" && s.args) weight = WEIGHTS[symName(s.args[0]?.v)] ?? weight;
+    if (last === "bold") weight = 700;
+    if (last === "italic") style = "italic ";
+    if (last === "monospaced") family = designFont("monospaced");
+  }
+  return `${style}${weight} ${size}px/${line}px ${family || "inherit"}`;
+}
+function designFont(d) { return d === "rounded" ? "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" : d === "monospaced" ? "ui-monospace, SFMono-Regular, Menlo, monospace" : d === "serif" ? "ui-serif, 'New York', Georgia, serif" : "inherit"; }
+function zAlign(a) {
+  const m = { center: ["center", "center"], top: ["start", "center"], bottom: ["end", "center"], leading: ["center", "start"], trailing: ["center", "end"],
+    topLeading: ["start", "start"], topTrailing: ["start", "end"], bottomLeading: ["end", "start"], bottomTrailing: ["end", "end"] };
+  return m[a] ?? m.center;
+}
+function angleDeg(v) {
+  if (!(v instanceof SSym)) return num(v) ?? 0;
+  const n = num(v.args?.[0]?.v) ?? 0;
+  return v.path[v.path.length - 1] === "radians" ? (n * 180) / Math.PI : n;
+}
+function urlOf(v) {
+  if (v instanceof SOpt) return urlOf(v.v);
+  if (v instanceof SSym) { const s = v.args?.find((a) => a.label === "string")?.v ?? v.args?.[0]?.v; return typeof s === "string" && /^https?:/.test(s) ? s : "#"; }
+  return typeof v === "string" && /^https?:/.test(v) ? v : "#";
+}
+function barItem(el) {
+  el.classList.add("bar-btn", "lg");
+  if (!el.textContent.trim()) el.classList.add("icon-only");
+  return el;
+}
+function sfIcon(name, size = 22) { const s = icon(name, { size }); s.classList.add("sui-sf"); return s; }
+function numberFormat(n, fmt) {
+  const x = Number(n);
+  const name = fmt instanceof SSym ? fmt.path[fmt.path.length - 1] : "";
+  const root = fmt instanceof SSym ? fmt.path[0] : "";
+  if (root === "currency" || name === "currency") {
+    const code = String(fmt.args?.find((a) => a.label === "code")?.v ?? "USD");
+    try { return new Intl.NumberFormat(code === "INR" ? "en-IN" : undefined, { style: "currency", currency: code }).format(x); } catch { return x.toFixed(2); }
+  }
+  if (name === "percent" || root === "percent") return `${Math.round(x * 100)}%`;
+  if (name === "precision" || /fractionLength/.test(JSON.stringify(fmt?.args?.map((a) => a.label) ?? []))) {
+    const fl = fmt.args?.[0]?.v instanceof SSym ? num(fmt.args[0].v.args?.[0]?.v) : null;
+    return fl !== null ? x.toFixed(fl) : String(x);
+  }
+  return Number.isInteger(x) ? x.toLocaleString() : x.toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
+function dateVal(ms) { const d = new SSym(["Date"]); d.t = ms; return d; }
+function dateMember(d, name) {
+  const t = d.t;
+  switch (name) {
+    case "timeIntervalSince1970": return t / 1000;
+    case "formatted": return new SBuiltin("formatted", (args) => dateFormat(d, args[0]?.v, args[1]?.v));
+    case "addingTimeInterval": return new SBuiltin(name, (args) => dateVal(t + Number(args[0]?.v ?? 0) * 1000));
+    case "timeIntervalSince": return new SBuiltin(name, (args) => (t - (args[0]?.v?.t ?? 0)) / 1000);
+    case "description": return new Date(t).toISOString();
+    default: return undefined;
+  }
+}
+function dateFormat(d, a, b) {
+  const dt = new Date(d.t);
+  const n = (v) => (v instanceof SSym ? v.path[v.path.length - 1] : null);
+  const da = n(a), tb = n(b);
+  if (da === "time" || da === "shortened" && !b) return dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (da === "date") return dt.toLocaleDateString();
+  if (da === "relative") return "now";
+  if (da === "omitted" || tb === "omitted") return dt.toLocaleDateString(undefined, { dateStyle: "medium" });
+  if (tb === "omitted") return dt.toLocaleDateString();
+  return dt.toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+}
+function geoSize(w, hh) { const s = new SSym(["__geo"]); s.w = w; s.h = hh; return s; }

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>if (location.pathname.endsWith(".html") && !location.pathname.endsWith("index.html")) history.replaceState(null, "", location.pathname.slice(0, -5) + location.search + location.hash);</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>ViewLab Runner</title>
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="studio/css/glass.css">
+  <link rel="stylesheet" href="studio/css/device.css">
+  <style>
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+    #run { position: fixed; inset: 0; }
+    .msg { position: fixed; inset: 0; display: grid; place-items: center; padding: 30px; text-align: center; color: var(--text-2); }
+    .msg h1 { font: 700 22px var(--font-display); color: var(--text); margin: 0 0 8px; }
+    .live { position: fixed; z-index: 100; top: 6px; left: 50%; transform: translateX(-50%); font: 600 11px var(--font);
+      padding: 4px 10px; border-radius: 999px; background: rgba(48, 209, 88, 0.9); color: #fff; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+    .live.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="ambient"></div>
+  <div id="run"></div>
+  <div class="live" id="live">Updated</div>
+  <script type="module" src="studio/js/run.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# AWS Amplify Hosting build for ViewLab (static site: deploy/ is what gets served).
+# Amplify builds the main branch on every push. Tests run in GitHub Actions (.github/workflows/ci.yml);
+# the unit tests also run here so a broken interpreter is never deployed.
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - nvm install 24 && nvm use 24
+        - npm ci
+        - npm ci --prefix web
+    build:
+      commands:
+        - npm run typecheck
+        - npm test
+        - npm run package
+  artifacts:
+    baseDirectory: deploy
+    files:
+      - "**/*"
+  cache:
+    paths:
+      - node_modules/**/*
+      - web/node_modules/**/*

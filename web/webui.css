@@ -1,0 +1,107 @@
+/* Spike-only layout: CSS flexbox approximating SwiftUI stacks.
+   Phase 2 replaces this with a Swift layout engine + absolute positioning. */
+
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.25;
+  color: #000;
+  background: #f2f2f7;
+  -webkit-font-smoothing: antialiased;
+  /* Keep content clear of the iPhone notch and home indicator when installed full screen. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+}
+#root {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.webui-view { display: contents; }
+.webui-vstack { display: flex; flex-direction: column; }
+.webui-hstack { display: flex; flex-direction: row; }
+.webui-zstack { display: grid; }
+.webui-zstack > * { grid-area: 1 / 1; }
+.webui-mod { display: flex; flex-direction: column; box-sizing: border-box; }
+.webui-text { white-space: pre-wrap; }
+
+.webui-spacer { flex: 1 1 0; }
+/* A stack containing a Spacer takes all the space offered along its axis, as in SwiftUI. */
+.webui-hstack:has(> .webui-spacer) { align-self: stretch; }
+.webui-hstack > .webui-hstack:has(> .webui-spacer) { flex: 1 1 0; }
+.webui-vstack:has(> .webui-spacer) { flex: 1 1 0; }
+/* Flexibility propagates upward: a stack holding a flexible stack is flexible too. */
+.webui-vstack:has(.webui-hstack > .webui-spacer) { align-self: stretch; }
+.webui-vstack > .webui-spacer { min-height: var(--webui-spacer-min, 8px); }
+.webui-hstack > .webui-spacer { min-width: var(--webui-spacer-min, 8px); }
+
+.webui-color { flex: 1 1 auto; align-self: stretch; }
+.webui-frame { flex: none; }
+.webui-hstack > .webui-fill-w { flex: 1 1 0; }
+.webui-vstack > .webui-fill-w, .webui-mod > .webui-fill-w { align-self: stretch; }
+.webui-vstack > .webui-fill-h { flex: 1 1 0; }
+.webui-hstack > .webui-fill-h { align-self: stretch; }
+
+.webui-divider { background: rgba(60, 60, 67, 0.29); align-self: stretch; flex: 0 0 1px; }
+.webui-vstack > .webui-divider { height: 1px; }
+.webui-hstack > .webui-divider { width: 1px; }
+
+.webui-scroll-v { overflow-y: auto; overflow-x: hidden; }
+.webui-scroll-h { overflow-x: auto; overflow-y: hidden; }
+
+.webui-button {
+  font: inherit;
+  color: #007aff;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.webui-button:active { opacity: 0.35; }
+/* An explicit .foregroundStyle() overrides the button's accent color, like SwiftUI. */
+.webui-fg .webui-button { color: inherit; }
+
+.webui-textfield {
+  font: inherit;
+  padding: 7px 10px;
+  border: 1px solid #c7c7cc;
+  border-radius: 8px;
+  outline: none;
+  align-self: stretch;
+}
+.webui-textfield:focus { border-color: #007aff; }
+
+.webui-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  border-radius: 16px;
+  background: #e9e9eb;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex: none;
+}
+.webui-switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 1px 1px rgba(0, 0, 0, 0.16);
+  transition: transform 0.2s;
+}
+.webui-switch:checked { background: #34c759; }
+.webui-switch:checked::before { transform: translateX(20px); }

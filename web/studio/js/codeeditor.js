@@ -1,0 +1,444 @@
+// A small Xcode-style Swift editor: a transparent <textarea> over a highlighted layer, plus
+// line numbers, current-line highlight, diagnostics (gutter icons, squiggles, inline messages),
+// auto-indent, bracket pairing, comment toggling, Xcode <#placeholders#> and code completion.
+// No dependencies; all text goes into the DOM via textContent.
+import { h } from "./icons.js";
+
+const UNIT = "    "; // indent with 4 spaces, like Xcode and codegen.js
+const PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"' };
+const CLOSERS = new Set([")", "]", "}"]);
+const KW = new Set(("import struct class enum extension protocol var let func some return if else for in while repeat guard switch case default " +
+  "true false nil self Self private fileprivate public internal static mutating throws try await async inout where as is").split(" "));
+
+export class CodeEditor {
+  /**
+   * opts: { value, readOnly, onChange(text), onCursor(line, col), completions(ctx) → items }
+   * items: { label, detail, kind: "view"|"modifier"|"value"|"keyword"|"state"|"type", insert }
+   */
+  constructor(opts = {}) {
+    this.opts = opts;
+    this.diags = [];
+    this.ta = h("textarea", { class: "ce-input", spellcheck: "false", autocapitalize: "off", autocomplete: "off", "aria-label": opts.label ?? "Code editor",
+      wrap: "off", readOnly: !!opts.readOnly });
+    this.hl = h("pre", { class: "ce-hl", "aria-hidden": "true" });
+    this.deco = h("div", { class: "ce-deco", "aria-hidden": "true" });
+    this.gutter = h("div", { class: "ce-gutter", "aria-hidden": "true" });
+    this.content = h("div", { class: "ce-content" }, this.deco, this.hl, this.ta);
+    this.scroller = h("div", { class: "ce-scroll" }, this.gutter, this.content);
+    this.el = h("div", { class: `ce${opts.readOnly ? " ce-readonly" : ""}` }, this.scroller);
+    this.popup = null;
+
+    this.ta.value = opts.value ?? "";
+    this.ta.addEventListener("input", (e) => this.#onInput(e));
+    this.ta.addEventListener("keydown", (e) => this.#onKey(e));
+    this.ta.addEventListener("click", () => { this.closeCompletions(); this.mark = null; this.#cursorMoved(); });
+    this.ta.addEventListener("keyup", (e) => { if (/^(Arrow|Home|End|Page)/.test(e.key)) this.#cursorMoved(); });
+    this.ta.addEventListener("select", () => this.#cursorMoved());
+    this.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== this.ta) this.closeCompletions(); }, 150));
+    this.ta.addEventListener("scroll", () => { this.ta.scrollTop = 0; this.ta.scrollLeft = 0; }); // the outer scroller does the scrolling
+    this.ro = new ResizeObserver(() => this.#layout());
+    this.ro.observe(this.scroller);
+    requestAnimationFrame(() => { this.#measure(); this.render(); });
+  }
+
+  get value() { return this.ta.value; }
+  setValue(text) {
+    if (text === this.ta.value) return;
+    const { selectionStart: a, selectionEnd: b } = this.ta;
+    const top = this.scroller.scrollTop;
+    this.ta.value = text;
+    this.ta.setSelectionRange(Math.min(a, text.length), Math.min(b, text.length));
+    this.render();
+    this.scroller.scrollTop = top;
+  }
+  setReadOnly(ro) { this.ta.readOnly = ro; this.el.classList.toggle("ce-readonly", ro); }
+  /** Tints lines [from, to] (e.g. the view selected on the canvas) and scrolls to them; null clears. */
+  markLines(from, to = from) {
+    this.mark = from ? [from, to] : null;
+    this.render();
+    if (!from) return;
+    const y = (from - 1) * this.lh, y2 = to * this.lh, s = this.scroller;
+    if (y < s.scrollTop || y2 > s.scrollTop + s.clientHeight) s.scrollTop = Math.max(0, y - s.clientHeight / 4);
+  }
+  setDiagnostics(list) { this.diags = list ?? []; this.render(); }
+  focus() { this.ta.focus({ preventScroll: true }); }
+  destroy() { this.ro.disconnect(); this.closeCompletions(); }
+
+  /** Cursor position as 1-based line/col. */
+  cursor() {
+    const before = this.ta.value.slice(0, this.ta.selectionStart);
+    const line = before.split("\n").length;
+    return { line, col: before.length - before.lastIndexOf("\n") };
+  }
+  /** Select lines [from, to] (1-based), scroll them into view, optionally focus. */
+  revealLines(from, to = from, { select = false, focus = true } = {}) {
+    const lines = this.ta.value.split("\n");
+    const start = lines.slice(0, from - 1).reduce((n, l) => n + l.length + 1, 0);
+    const indent = (lines[from - 1] ?? "").match(/^\s*/)[0].length;
+    if (select) {
+      const end = lines.slice(0, to).reduce((n, l) => n + l.length + 1, 0) - 1;
+      this.ta.setSelectionRange(start + indent, Math.max(start + indent, end));
+    } else this.ta.setSelectionRange(start + indent, start + indent);
+    if (focus) this.focus();
+    this.render();
+    const y = (from - 1) * this.lh;
+    const view = this.scroller.clientHeight;
+    if (y < this.scroller.scrollTop + 20 || y > this.scroller.scrollTop + view - 60) this.scroller.scrollTop = Math.max(0, y - view / 3);
+  }
+  /** Move the caret to line:col and show it. */
+  goTo(line, col = 1) {
+    const lines = this.ta.value.split("\n");
+    const pos = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0) + Math.max(0, col - 1);
+    this.ta.setSelectionRange(pos, pos);
+    this.focus();
+    this.render();
+    this.#ensureCaretVisible();
+  }
+
+  // ---------- rendering ----------
+  #measure() {
+    const probe = h("span", { class: "ce-probe", text: "M".repeat(50) });
+    this.content.append(probe);
+    const r = probe.getBoundingClientRect();
+    this.cw = r.width / 50 || 7.8;
+    this.lh = parseFloat(getComputedStyle(this.hl).lineHeight) || 20;
+    probe.remove();
+  }
+  // Size the content from the text alone; CSS (the 1fr column and min-height: 100%) makes it fill the view.
+  // Sizing it from the scroller's client size made a loop: a scrollbar appearing shrank the client size,
+  // which shrank the content, which removed the scrollbar again, so the scrollbars shook.
+  #layout() {
+    if (!this.cw) this.#measure();
+    const lines = this.ta.value.split("\n");
+    const longest = lines.reduce((m, l) => Math.max(m, l.length), 0);
+    this.content.style.minWidth = Math.ceil((longest + 4) * this.cw) + 32 + "px";
+    this.content.style.height = 10 + lines.length * this.lh + this.lh * (this.opts.tailLines ?? 6) + "px";
+  }
+  render() {
+    if (!this.cw) this.#measure();
+    const text = this.ta.value;
+    const lines = text.split("\n");
+    highlightSwift(this.hl, text);
+    const cur = this.cursor().line;
+    const byLine = new Map();
+    for (const d of this.diags) {
+      const list = byLine.get(d.line) ?? [];
+      list.push(d);
+      byLine.set(d.line, list);
+    }
+    // gutter: line numbers + diagnostic icons
+    const frag = document.createDocumentFragment();
+    lines.forEach((_, i) => {
+      const n = i + 1;
+      const ds = byLine.get(n);
+      const sev = ds?.some((d) => d.severity === "error") ? "error" : ds?.some((d) => d.severity === "warning") ? "warning" : ds ? "info" : null;
+      frag.append(h("div", { class: `ce-ln${n === cur ? " cur" : ""}${sev ? " " + sev : ""}`, title: ds ? ds.map((d) => d.message).join("\n") : null },
+        sev ? h("span", { class: "ce-dot", text: sev === "error" ? "!" : sev === "info" ? "i" : "▲" }) : null, String(n)));
+    });
+    this.gutter.replaceChildren(frag);
+    // decorations: current line, diagnostic tints, squiggles, inline messages
+    const deco = document.createDocumentFragment();
+    if (!this.ta.readOnly || document.activeElement === this.ta) deco.append(h("div", { class: "ce-curline", style: { top: (cur - 1) * this.lh + "px", height: this.lh + "px" } }));
+    if (this.mark) deco.append(h("div", { class: "ce-mark", style: { top: (this.mark[0] - 1) * this.lh + "px", height: (this.mark[1] - this.mark[0] + 1) * this.lh + "px" } }));
+    for (const [n, ds] of byLine) {
+      if (n > lines.length) continue;
+      const sev = ds.some((d) => d.severity === "error") ? "error" : ds.some((d) => d.severity === "warning") ? "warning" : "info";
+      const top = (n - 1) * this.lh;
+      deco.append(h("div", { class: `ce-linetint ${sev}`, style: { top: top + "px", height: this.lh + "px" } }));
+      for (const d of ds) {
+        const lineText = lines[n - 1];
+        let c0 = Math.max(0, Math.min((d.col ?? 1) - 1, lineText.length));
+        let len = (lineText.slice(c0).match(/^(<#.*?#>|"(?:\\.|[^"\\])*"?|[A-Za-z_][A-Za-z0-9_]*|\S)/)?.[0].length) ?? 1;
+        if (c0 >= lineText.length) { c0 = Math.max(0, lineText.length - 1); len = 1; }
+        deco.append(h("div", { class: `ce-squiggle ${d.severity}`, style: { top: top + this.lh - 4 + "px", left: 8 + c0 * this.cw + "px", width: Math.max(1, len) * this.cw + "px" } }));
+      }
+      const first = ds.find((d) => d.severity === "error") ?? ds[0];
+      deco.append(h("div", { class: `ce-msg ${sev}`, style: { top: top + 1 + "px", left: 8 + (lines[n - 1].length + 3) * this.cw + "px", height: this.lh - 2 + "px" },
+        text: first.message + (ds.length > 1 ? `  (+${ds.length - 1})` : "") }));
+    }
+    this.deco.replaceChildren(deco);
+    this.#layout();
+  }
+
+  #ensureCaretVisible() {
+    const { line, col } = this.cursor();
+    const y = (line - 1) * this.lh, x = (col - 1) * this.cw;
+    const s = this.scroller, gw = this.gutter.offsetWidth;
+    if (y < s.scrollTop) s.scrollTop = y;
+    else if (y + this.lh * 2 > s.scrollTop + s.clientHeight) s.scrollTop = y + this.lh * 2 - s.clientHeight;
+    if (x < s.scrollLeft) s.scrollLeft = Math.max(0, x - 40);
+    else if (x + gw + 40 > s.scrollLeft + s.clientWidth) s.scrollLeft = x + gw + 40 - s.clientWidth;
+  }
+
+  #cursorMoved() {
+    this.render();
+    this.#ensureCaretVisible();
+    const { line, col } = this.cursor();
+    this.opts.onCursor?.(line, col);
+  }
+
+  // ---------- editing primitives (execCommand keeps the browser's undo stack) ----------
+  #replace(from, to, text, selA = null, selB = null) {
+    const ta = this.ta;
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(from, to);
+    let ok = false;
+    try { ok = text ? document.execCommand("insertText", false, text) : document.execCommand("delete"); } catch { ok = false; }
+    if (!ok) { ta.setRangeText(text, from, to, "end"); ta.dispatchEvent(new Event("input")); }
+    if (selA !== null) ta.setSelectionRange(selA, selB ?? selA);
+  }
+  #lineStart(pos) { return this.ta.value.lastIndexOf("\n", pos - 1) + 1; }
+  #lineEnd(pos) { const i = this.ta.value.indexOf("\n", pos); return i < 0 ? this.ta.value.length : i; }
+  #indentOf(pos) { const s = this.#lineStart(pos); return this.ta.value.slice(s).match(/^[ \t]*/)[0]; }
+
+  /** Applies fn(lines) to every line touched by the selection; keeps them selected. */
+  #mapLines(fn) {
+    const ta = this.ta, v = ta.value;
+    const a = this.#lineStart(ta.selectionStart);
+    let endPos = ta.selectionEnd;
+    if (endPos > ta.selectionStart && v[endPos - 1] === "\n") endPos--;
+    const b = this.#lineEnd(endPos);
+    const lines = v.slice(a, b).split("\n");
+    const out = fn(lines).join("\n");
+    const single = ta.selectionStart === ta.selectionEnd;
+    const caretDelta = out.length - (b - a);
+    const caret = ta.selectionStart;
+    this.#replace(a, b, out);
+    if (single && lines.length === 1) ta.setSelectionRange(Math.max(a, caret + caretDelta), Math.max(a, caret + caretDelta));
+    else ta.setSelectionRange(a, a + out.length);
+  }
+  indent() { this.#mapLines((ls) => ls.map((l) => (l.trim() ? UNIT + l : l))); }
+  outdent() { this.#mapLines((ls) => ls.map((l) => l.replace(new RegExp(`^( {1,${UNIT.length}}|\\t)`), ""))); }
+  toggleComment() {
+    this.#mapLines((ls) => {
+      const code = ls.filter((l) => l.trim());
+      const all = code.length && code.every((l) => /^\s*\/\//.test(l));
+      if (all) return ls.map((l) => l.replace(/^(\s*)\/\/ ?/, "$1"));
+      const min = Math.min(...code.map((l) => l.match(/^\s*/)[0].length));
+      return ls.map((l) => (l.trim() ? l.slice(0, min) + "// " + l.slice(min) : l));
+    });
+  }
+  /** Selects the next (or previous) <#placeholder#>. Returns false if there is none. */
+  nextPlaceholder(back = false) {
+    const v = this.ta.value;
+    const re = /<#[^#\n]*#>/g;
+    const all = [...v.matchAll(re)].map((m) => [m.index, m.index + m[0].length]);
+    if (!all.length) return false;
+    const pos = back ? this.ta.selectionStart : this.ta.selectionEnd;
+    const hit = back ? [...all].reverse().find(([a]) => a < pos) ?? all[all.length - 1] : all.find(([a]) => a >= pos) ?? all[0];
+    this.ta.setSelectionRange(hit[0], hit[1]);
+    this.#cursorMoved();
+    return true;
+  }
+  /** Inserts a snippet (may contain \n and <#placeholders#>), indenting continuation lines. */
+  insertSnippet(from, to, snippet) {
+    const indent = this.#indentOf(from);
+    const text = snippet.replace(/\n/g, "\n" + indent);
+    this.#replace(from, to, text);
+    const ph = text.search(/<#[^#\n]*#>/);
+    if (ph >= 0) {
+      const m = text.slice(ph).match(/^<#[^#\n]*#>/)[0];
+      this.ta.setSelectionRange(from + ph, from + ph + m.length);
+    } else this.ta.setSelectionRange(from + text.length, from + text.length);
+    this.#cursorMoved();
+  }
+
+  // ---------- events ----------
+  #onInput(e) {
+    this.render();
+    this.#ensureCaretVisible();
+    this.opts.onChange?.(this.ta.value);
+    this.opts.onCursor?.(this.cursor().line, this.cursor().col);
+    if (e?.inputType === "insertText" && /[A-Za-z0-9_.$]/.test(e.data ?? "")) this.openCompletions(false);
+    else if (e?.inputType?.startsWith("delete") && this.popup) this.openCompletions(false);
+    else this.closeCompletions();
+  }
+
+  #onKey(e) {
+    const ta = this.ta;
+    if (ta.readOnly) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+    if (this.popup) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); this.#movePopup(e.key === "ArrowDown" ? 1 : -1); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); this.#accept(); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.closeCompletions(); return; }
+    }
+    if (mod && (e.key === " " || e.code === "Space")) { e.preventDefault(); this.openCompletions(true); return; }
+    if (mod && e.key === "/") { e.preventDefault(); this.toggleComment(); return; }
+    if (mod && e.key === "]") { e.preventDefault(); this.indent(); return; }
+    if (mod && e.key === "[") { e.preventDefault(); this.outdent(); return; }
+    if (e.key === "Tab" && !mod && !e.altKey) {
+      e.preventDefault();
+      const multi = v.slice(a, b).includes("\n");
+      if (e.shiftKey) { if (multi || !this.nextPlaceholder(true)) this.outdent(); return; }
+      if (multi) { this.indent(); return; }
+      if (this.nextPlaceholder()) return;
+      const col = a - this.#lineStart(a);
+      this.#replace(a, b, " ".repeat(UNIT.length - (col % UNIT.length)));
+      return;
+    }
+    if (e.key === "Enter" && !mod && !e.altKey) {
+      e.preventDefault();
+      const indent = this.#indentOf(a);
+      const before = v.slice(this.#lineStart(a), a).trimEnd();
+      const prev = before.slice(-1), next = v[b];
+      const opens = prev === "{" || prev === "(" || prev === "[" || /\bin$/.test(before) && before.includes("{");
+      if (opens && next && CLOSERS.has(next)) {
+        const inner = "\n" + indent + UNIT, outer = "\n" + indent;
+        this.#replace(a, b, inner + outer, a + inner.length);
+      } else this.#replace(a, b, "\n" + indent + (opens ? UNIT : ""));
+      return;
+    }
+    if (CLOSERS.has(e.key) && !mod) {
+      if (a === b && v[a] === e.key) { e.preventDefault(); ta.setSelectionRange(a + 1, a + 1); this.#cursorMoved(); return; }
+      // typing } on a blank line: outdent it first
+      const ls = this.#lineStart(a);
+      if (a === b && /^[ \t]*$/.test(v.slice(ls, a)) && v.slice(ls, a).length >= UNIT.length) {
+        e.preventDefault();
+        const indent = v.slice(ls, a).slice(UNIT.length);
+        this.#replace(ls, a, indent + e.key);
+        return;
+      }
+    }
+    if (PAIRS[e.key] && !mod) {
+      const close = PAIRS[e.key];
+      if (a !== b) { e.preventDefault(); const sel = v.slice(a, b); this.#replace(a, b, e.key + sel + close, a + 1, b + 1); return; }
+      if (e.key === '"' && v[a] === '"') { e.preventDefault(); ta.setSelectionRange(a + 1, a + 1); this.#cursorMoved(); return; }
+      const nextCh = v[a];
+      const prevCh = v[a - 1];
+      const okNext = nextCh === undefined || /[\s)\]},;:]/.test(nextCh);
+      const okPrev = e.key !== '"' || !/[A-Za-z0-9_\\]/.test(prevCh ?? "");
+      if (okNext && okPrev) { e.preventDefault(); this.#replace(a, b, e.key + close, a + 1); return; }
+    }
+    if (e.key === "Backspace" && a === b && a > 0 && !mod) {
+      const p = v[a - 1], n = v[a];
+      if (PAIRS[p] && PAIRS[p] === n) { e.preventDefault(); this.#replace(a - 1, a + 1, ""); return; }
+      const ls = this.#lineStart(a);
+      const lead = v.slice(ls, a);
+      if (lead.length && /^ +$/.test(lead)) {
+        e.preventDefault();
+        const del = lead.length % UNIT.length || UNIT.length;
+        this.#replace(a - del, a, "");
+        return;
+      }
+    }
+  }
+
+  // ---------- completion ----------
+  #wordBefore() {
+    const a = this.ta.selectionStart;
+    const line = this.ta.value.slice(this.#lineStart(a), a);
+    const m = line.match(/[A-Za-z_][A-Za-z0-9_]*$/);
+    const word = m ? m[0] : "";
+    const beforeWord = line.slice(0, line.length - word.length);
+    return { word, from: a - word.length, beforeWord };
+  }
+  openCompletions(force) {
+    if (!this.opts.completions || this.ta.readOnly || this.ta.selectionStart !== this.ta.selectionEnd) return;
+    const { word, from, beforeWord } = this.#wordBefore();
+    const trigger = beforeWord.endsWith(".") ? "." : beforeWord.endsWith("$") ? "$" : "";
+    // inside a string or comment: no completions
+    const line = beforeWord;
+    if (((line.match(/"/g) ?? []).length % 2 === 1) || line.includes("//")) { this.closeCompletions(); return; }
+    if (!force && !trigger && word.length < 1) { this.closeCompletions(); return; }
+    if (!force && trigger === "." && /[0-9]\.$/.test(beforeWord)) { this.closeCompletions(); return; }
+    // what came before the dot decides between modifiers and values
+    let kind = "top";
+    if (trigger === ".") {
+      // `.` starting a line or after a view (`)`, `}`, `]`, `"`) → modifier; after `(`, `,`, `:`, `=`
+      // or a type like Color / Font, or inside a value like `.background.` → enum-style value.
+      const pre = beforeWord.slice(0, -1).trimEnd();
+      if (pre === "" || /[)\]}"]$/.test(pre)) kind = "modifier";
+      else if (/\b(Color|Font|ShapeStyle)$/.test(pre) || /\.[A-Za-z_][A-Za-z0-9_]*$/.test(pre)) kind = "value";
+      else if (/[A-Za-z0-9_]$/.test(pre)) kind = "modifier";
+      else kind = "value";
+    } else if (trigger === "$") kind = "state";
+    const items = this.opts.completions({ kind, word, text: this.ta.value });
+    const q = word.toLowerCase();
+    const ranked = items
+      .map((it) => {
+        const l = it.label.toLowerCase();
+        const score = !q ? 1 : l.startsWith(q) ? 3 : l.includes(q) ? 2 : fuzzy(l, q) ? 1 : 0;
+        return { it, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((x, y) => y.score - x.score || x.it.label.length - y.it.label.length)
+      .slice(0, 60)
+      .map((x) => x.it);
+    if (!ranked.length || (ranked.length === 1 && ranked[0].label === word && !force)) { this.closeCompletions(); return; }
+    this.#showPopup(ranked, from, word);
+  }
+  closeCompletions() { this.popup?.el.remove(); this.popup = null; }
+  #showPopup(items, from, word) {
+    this.closeCompletions();
+    const list = h("div", { class: "ce-pop-list", role: "listbox" });
+    const help = h("div", { class: "ce-pop-help" });
+    const el = h("div", { class: "ce-pop glass" }, list, help);
+    this.popup = { el, list, help, items, index: 0, from, word };
+    items.forEach((it, i) => {
+      list.append(h("div", { class: "ce-pop-item", role: "option", onmousedown: (e) => { e.preventDefault(); this.popup.index = i; this.#accept(); } },
+        h("span", { class: `ce-kind k-${it.kind}`, text: KIND_LETTER[it.kind] ?? "•" }),
+        h("span", { class: "ce-pop-label", text: it.label }),
+        h("span", { class: "ce-pop-detail", text: it.type ?? "" })));
+    });
+    const { line, col } = this.cursor();
+    const left = 8 + (col - 1 - word.length) * this.cw - 28;
+    const below = (line) * this.lh + 2;
+    el.style.left = Math.max(0, left) + "px";
+    el.style.top = below + "px";
+    this.content.append(el);
+    // flip above when there's no room below
+    const sr = this.scroller.getBoundingClientRect(), er = el.getBoundingClientRect();
+    if (er.bottom > sr.bottom - 4 && (line - 1) * this.lh - er.height > this.scroller.scrollTop) el.style.top = (line - 1) * this.lh - er.height - 2 + "px";
+    this.#movePopup(0);
+  }
+  #movePopup(d) {
+    const p = this.popup;
+    p.index = (p.index + d + p.items.length) % p.items.length;
+    [...p.list.children].forEach((n, i) => { n.classList.toggle("sel", i === p.index); n.setAttribute("aria-selected", String(i === p.index)); });
+    p.list.children[p.index]?.scrollIntoView({ block: "nearest" });
+    const it = p.items[p.index];
+    p.help.replaceChildren(h("b", { text: it.label }), h("span", { text: it.detail ?? "" }));
+  }
+  #accept() {
+    const p = this.popup;
+    if (!p) return;
+    const it = p.items[p.index];
+    this.closeCompletions();
+    const a = this.ta.selectionStart;
+    let insert = it.insert ?? it.label;
+    // don't double up closing characters already typed after the cursor
+    this.insertSnippet(p.from, a, insert);
+  }
+}
+
+const KIND_LETTER = { view: "V", modifier: "M", value: "E", keyword: "K", state: "S", type: "T", snippet: "{}" };
+
+function fuzzy(s, q) {
+  let i = 0;
+  for (const ch of s) if (ch === q[i]) i++;
+  return i === q.length;
+}
+
+/** Swift highlighting into a <pre>; builds spans with textContent (no HTML parsing of the code). */
+export function highlightSwift(pre, code) {
+  const re = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?)|(<#[^#\n]*#>)|(@\w+|#\w+)|(\b\d+(?:\.\d+)?\b)|(\.[a-z][A-Za-z0-9_]*)|(\b[A-Za-z_]\w*\b)|([\s\S])/g;
+  const frag = document.createDocumentFragment();
+  let buf = "";
+  const flush = () => { if (buf) { frag.append(buf); buf = ""; } };
+  const span = (cls, t) => { flush(); const s = document.createElement("span"); s.className = cls; s.textContent = t; frag.append(s); };
+  for (const m of code.matchAll(re)) {
+    if (m[1]) span("c", m[1]);
+    else if (m[2]) span("s", m[2]);
+    else if (m[3]) span("ph", m[3]);
+    else if (m[4]) span(m[4] === "@main" ? "k" : "a", m[4]);
+    else if (m[5]) span("n", m[5]);
+    else if (m[6]) span("m", m[6]);
+    else if (m[7]) { if (KW.has(m[7])) span("k", m[7]); else if (/^[A-Z]/.test(m[7])) span("t", m[7]); else buf += m[7]; }
+    else buf += m[8];
+  }
+  flush();
+  frag.append("\n"); // keep the last empty line's height
+  pre.replaceChildren(frag);
+}

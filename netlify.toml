@@ -1,0 +1,19 @@
+# Netlify build for ViewLab. Netlify runs `npm ci` for the root package by itself.
+# Tests also run in GitHub Actions (.github/workflows/ci.yml); the unit tests run here too, so a broken
+# Swift interpreter is never deployed. Clean URLs (/studio, /run, /demo) come from deploy/_redirects.
+[build]
+  command = "npm ci --prefix web && npm run typecheck && npm test && npm run package"
+  publish = "deploy"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/*.wasm"
+  [headers.values]
+    Content-Type = "application/wasm"

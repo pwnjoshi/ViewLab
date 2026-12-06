@@ -1,0 +1,14 @@
+# Swift build output
+.build/
+.swiftpm/
+# Node
+node_modules/
+# Build and test output (deploy/ is made by `npm run package`)
+deploy/
+test-results/
+playwright-report/
+site.zip
+# Local editor / assistant settings
+.claude/
+# web/dist (the prebuilt Swift -> Wasm demo) IS committed: CI and Amplify package it without a Swift toolchain.
+# Rebuild it with scripts/build.sh or the "Build Wasm runtime" workflow, then commit the result.

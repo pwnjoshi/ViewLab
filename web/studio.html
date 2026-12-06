@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>if (location.pathname.endsWith(".html") && !location.pathname.endsWith("index.html")) history.replaceState(null, "", location.pathname.slice(0, -5) + location.search + location.hash);</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ViewLab</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <meta name="theme-color" content="#edf0f6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#07080c" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ViewLab">
+  <link rel="stylesheet" href="studio/css/glass.css">
+  <link rel="stylesheet" href="studio/css/device.css">
+  <link rel="stylesheet" href="studio/css/studio.css">
+  <link rel="stylesheet" href="studio/css/learn-tracks.css">
+  <link rel="stylesheet" href="studio/css/swiftui-live.css">
+</head>
+<body>
+  <div class="ambient"></div>
+  <div id="app"></div>
+  <noscript>ViewLab needs JavaScript.</noscript>
+  <script type="module" src="studio/js/studio.js"></script>
+</body>
+</html>

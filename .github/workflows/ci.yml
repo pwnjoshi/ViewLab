@@ -1,0 +1,67 @@
+# CI: every push and pull request is type-checked, unit-tested and browser-tested (dev and packaged build).
+# A green run on main is what Amplify deploys (see amplify.yml).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix web
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests (Swift interpreter, lessons, Studio)
+        run: npm test
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests (dev server)
+        run: npx playwright test --workers=2
+
+      - name: Package
+        run: npm run package
+
+      - name: Browser tests (packaged build)
+        run: npx playwright test --workers=2
+        env:
+          E2E_ROOT: deploy
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-traces
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viewlab-site
+          path: deploy
+          retention-days: 14

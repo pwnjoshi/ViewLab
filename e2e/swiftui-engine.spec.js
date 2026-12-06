@@ -1,0 +1,338 @@
+// The live SwiftUI engine (web/studio/js/swiftui/live.js on top of the Playground interpreter).
+// Each case types a program into a lesson's live preview, taps / types in the phone, and checks what it shows.
+// Add a case whenever a SwiftUI feature is fixed or added.
+import { test, expect } from "@playwright/test";
+import { watchErrors } from "./helpers.js";
+
+/** @type {{ name: string, code: string, steps?: any[], see: string[], notSee?: string[], error?: string }[]} */
+const CASES = [
+  {
+    name: "if / else in body follows @State",
+    code: `struct ContentView: View {
+    @State private var on = false
+    var body: some View {
+        VStack {
+            if on { Text("Now ON") } else { Text("Now OFF") }
+            Button("Flip") { on.toggle() }
+        }
+    }
+}`,
+    steps: [{ see: "Now OFF" }, { tap: "Flip" }],
+    see: ["Now ON"], notSee: ["Now OFF"],
+  },
+  {
+    name: "switch on an enum picks the view",
+    code: `enum Mode { case a, b }
+struct ContentView: View {
+    @State private var mode = Mode.a
+    var body: some View {
+        VStack {
+            switch mode {
+            case .a: Text("Mode A")
+            case .b: Text("Mode B")
+            }
+            Button("Next") { mode = .b }
+        }
+    }
+}`,
+    steps: [{ tap: "Next" }],
+    see: ["Mode B"],
+  },
+  {
+    name: "helper functions, guard and computed properties",
+    code: `struct ContentView: View {
+    @State private var marks = [40, 70]
+    var average: Int { marks.reduce(0, +) / marks.count }
+    func grade(_ m: Int) -> String {
+        guard m >= 50 else { return "Fail" }
+        return m >= 75 ? "Distinction" : "Pass"
+    }
+    var body: some View {
+        VStack {
+            Text("Average \\(average): \\(grade(average))")
+            Button("Add 100") { marks.append(100) }
+        }
+    }
+}`,
+    steps: [{ see: "Average 55: Pass" }, { tap: "Add 100" }],
+    see: ["Average 70: Pass"],
+  },
+  {
+    name: "@Binding passes state to a child view",
+    code: `struct Counter: View {
+    @Binding var value: Int
+    var body: some View { Button("Plus") { value += 1 } }
+}
+struct ContentView: View {
+    @State private var total = 0
+    var body: some View {
+        VStack { Text("Total \\(total)"); Counter(value: $total) }
+    }
+}`,
+    steps: [{ tap: "Plus" }, { tap: "Plus" }],
+    see: ["Total 2"],
+  },
+  {
+    name: "an @Observable object shared by two views",
+    code: `import Observation
+@Observable class Cart { var items: [String] = [] }
+struct AddButton: View {
+    var cart: Cart
+    var body: some View { Button("Add apple") { cart.items.append("apple") } }
+}
+struct ContentView: View {
+    @State private var cart = Cart()
+    var body: some View {
+        VStack { Text("Items: \\(cart.items.count)"); AddButton(cart: cart) }
+    }
+}`,
+    steps: [{ tap: "Add apple" }, { tap: "Add apple" }],
+    see: ["Items: 2"],
+  },
+  {
+    name: "@Environment object injected by a parent",
+    code: `import Observation
+@Observable class Profile { var name = "Asha" }
+struct Badge: View {
+    @Environment(Profile.self) private var profile
+    var body: some View { Text("Hi \\(profile.name)") }
+}
+struct ContentView: View {
+    @State private var profile = Profile()
+    var body: some View { Badge().environment(profile) }
+}`,
+    see: ["Hi Asha"],
+  },
+  {
+    name: "Binding(get:set:) built by hand",
+    code: `struct ContentView: View {
+    @State private var picked: String? = nil
+    func isOn(_ name: String) -> Binding<Bool> {
+        Binding(get: { picked == name }, set: { picked = $0 ? name : nil })
+    }
+    var body: some View {
+        VStack {
+            Toggle("Room A", isOn: isOn("A"))
+            Text("Picked: \\(picked ?? "none")")
+        }
+    }
+}`,
+    steps: [{ toggle: 0 }],
+    see: ["Picked: A"],
+  },
+  {
+    name: "TextField typing updates Text",
+    code: `struct ContentView: View {
+    @State private var name = ""
+    var body: some View {
+        VStack { TextField("Name", text: $name); Text("Hello, \\(name)!") }
+    }
+}`,
+    steps: [{ type: [0, "Ravi"] }],
+    see: ["Hello, Ravi!"],
+  },
+  {
+    name: "Stepper changes a number",
+    code: `struct ContentView: View {
+    @State private var qty = 1
+    var body: some View { Stepper("Qty: \\(qty)", value: $qty, in: 1...5) }
+}`,
+    steps: [{ tapLabel: "Increment" }, { tapLabel: "Increment" }],
+    see: ["Qty: 3"],
+  },
+  {
+    name: "List with ForEach over Identifiable structs and onDelete",
+    code: `struct Item: Identifiable { let id = UUID(); var name: String }
+struct ContentView: View {
+    @State private var items = [Item(name: "Milk"), Item(name: "Bread")]
+    var body: some View {
+        List {
+            ForEach(items) { Text($0.name) }
+                .onDelete { items.remove(atOffsets: $0) }
+        }
+    }
+}`,
+    steps: [{ see: "Milk" }, { swipeDelete: 0 }],
+    see: ["Bread"], notSee: ["Milk"],
+  },
+  {
+    name: "NavigationStack pushes a NavigationLink destination",
+    code: `struct ContentView: View {
+    var body: some View {
+        NavigationStack {
+            List(["Pune", "Goa"], id: \\.self) { city in
+                NavigationLink(city) { Text("About \\(city)") }
+            }
+            .navigationTitle("Cities")
+        }
+    }
+}`,
+    steps: [{ tap: "Goa" }],
+    see: ["About Goa"],
+  },
+  {
+    name: "navigationDestination(for:) with a value link",
+    code: `struct ContentView: View {
+    var body: some View {
+        NavigationStack {
+            NavigationLink("Open 7", value: 7)
+                .navigationDestination(for: Int.self) { n in Text("Number \\(n)") }
+        }
+    }
+}`,
+    steps: [{ tap: "Open 7" }],
+    see: ["Number 7"],
+  },
+  {
+    name: "sheet with @Binding and dismiss",
+    code: `struct Editor: View {
+    @Binding var title: String
+    @Environment(\\.dismiss) private var dismiss
+    var body: some View { Button("Save") { title = "Saved"; dismiss() } }
+}
+struct ContentView: View {
+    @State private var show = false
+    @State private var title = "Draft"
+    var body: some View {
+        VStack { Text(title); Button("Edit") { show = true } }
+            .sheet(isPresented: $show) { Editor(title: $title) }
+    }
+}`,
+    steps: [{ tap: "Edit" }, { tap: "Save" }],
+    see: ["Saved"], notSee: ["Draft"],
+  },
+  {
+    name: "alert with a destructive button runs its action",
+    code: `struct ContentView: View {
+    @State private var ask = false
+    @State private var gone = false
+    var body: some View {
+        VStack { Text(gone ? "Deleted" : "Here"); Button("Delete") { ask = true } }
+            .alert("Sure?", isPresented: $ask) {
+                Button("Delete", role: .destructive) { gone = true }
+                Button("Cancel", role: .cancel) { }
+            }
+    }
+}`,
+    steps: [{ tap: "Delete" }, { see: "Sure?" }, { tapIn: [".sui-alert", "Delete"] }],
+    see: ["Deleted"],
+  },
+  {
+    name: "TabView switches tabs",
+    code: `struct ContentView: View {
+    var body: some View {
+        TabView {
+            Text("Home screen").tabItem { Label("Home", systemImage: "house") }
+            Text("Profile screen").tabItem { Label("Profile", systemImage: "person") }
+        }
+    }
+}`,
+    steps: [{ tap: "Profile" }],
+    see: ["Profile screen"],
+  },
+  {
+    name: "onAppear runs once and changes state",
+    code: `struct ContentView: View {
+    @State private var status = "Loading"
+    var body: some View { Text(status).onAppear { status = "Ready" } }
+}`,
+    see: ["Ready"],
+  },
+  {
+    name: "onChange reacts to a new value",
+    code: `struct ContentView: View {
+    @State private var n = 0
+    @State private var log = "none"
+    var body: some View {
+        VStack { Text("Changed to \\(log)"); Button("Bump") { n += 1 } }
+            .onChange(of: n) { _, new in log = "\\(new)" }
+    }
+}`,
+    steps: [{ tap: "Bump" }],
+    see: ["Changed to 1"],
+  },
+  {
+    name: "a view that needs data gets sample values",
+    code: `struct Row: View {
+    let title: String
+    let count: Int
+    var body: some View { Text("\\(title) has \\(count)") }
+}`,
+    see: ["Title 1 has 1"],
+  },
+  {
+    name: "#Preview picks the screen",
+    code: `struct Big: View { var body: some View { Text("Big view") } }
+struct Small: View { var body: some View { Text("Small view") } }
+#Preview { Small() }`,
+    see: ["Small view"], notSee: ["Big view"],
+  },
+  {
+    name: "print output shows under the phone",
+    code: `struct ContentView: View {
+    var body: some View { Button("Log") { print("tapped!") } }
+}`,
+    steps: [{ tap: "Log" }],
+    see: [], log: "tapped!",
+  },
+  {
+    name: "a missing name is reported with its line",
+    code: `struct ContentView: View {
+    var body: some View {
+        Text(nme)
+    }
+}`,
+    see: [], error: "Line 5: Cannot find 'nme' in scope",
+  },
+  {
+    name: "a runtime crash is reported, not hidden",
+    code: `struct ContentView: View {
+    @State private var list: [Int] = []
+    var body: some View { Button("Crash") { print(list[3]) } }
+}`,
+    steps: [{ tap: "Crash" }],
+    see: [], error: "Index out of range",
+  },
+];
+
+for (const c of CASES) {
+  test(`SwiftUI engine: ${c.name}`, async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto("/studio#/learn/s0/how");
+    const fig = page.locator(".lr-pv").first();
+    await fig.locator("textarea").evaluate((ta, code) => {
+      /** @type {HTMLTextAreaElement} */ (ta).value = `import SwiftUI\n\n${code}`;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }, c.code);
+    const phone = fig.locator(".lr-pv-phone");
+    const status = fig.locator(".lr-pv-status");
+    if (!c.error) await expect(status).toHaveClass(/ok/);
+    for (const s of c.steps ?? []) {
+      if (s.see) await expect(phone).toContainText(s.see);
+      else if (s.tap) await phone.locator("button, [role=tab]").filter({ hasText: new RegExp(`^\\s*${s.tap}\\s*$`) }).last().click();
+      else if (s.tapIn) await phone.locator(s.tapIn[0]).getByRole("button", { name: s.tapIn[1] }).click();
+      else if (s.tapLabel) await phone.getByRole("button", { name: s.tapLabel }).first().click();
+      else if (s.type) await phone.locator("input:not([type=checkbox])").nth(s.type[0]).fill(s.type[1]);
+      else if (s.toggle !== undefined) await phone.getByRole("switch").nth(s.toggle).click();
+      else if (s.swipeDelete !== undefined) await phone.locator(".sui-swipe-btn").nth(s.swipeDelete).evaluate((b) => /** @type {HTMLElement} */ (b).click());
+    }
+    for (const t of c.see) await expect(phone).toContainText(t);
+    for (const t of c.notSee ?? []) await expect(phone).not.toContainText(t);
+    if (c.log) await expect(fig.locator(".lr-pv-log")).toContainText(c.log);
+    if (c.error) await expect(status).toContainText(c.error);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("every lesson's live previews start without an error", async ({ page }) => {
+  const errors = watchErrors(page);
+  let total = 0;
+  for (const id of ["s0", "s3", "s4", "s5", "s6", "s7", "s8"]) {
+    await page.goto(`/studio#/learn/${id}`);
+    await expect(page.locator(".lr-sec").first()).toBeVisible();
+    total += await page.locator(".lr-pv").count();
+    await expect(page.locator(".lr-pv-status.err")).toHaveCount(0);
+  }
+  expect(total).toBeGreaterThan(50);
+  expect(errors).toEqual([]);
+});

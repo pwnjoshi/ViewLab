@@ -1,0 +1,24 @@
+{
+  "originHash" : "a8356d7dfe5bc9ebe756e64515957fb5a2b35921c54a862ee8eb5ebee7e50ad7",
+  "pins" : [
+    {
+      "identity" : "javascriptkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftwasm/JavaScriptKit.git",
+      "state" : {
+        "revision" : "0628da70ac182ec34adfa8731195c9c5a82ef83a",
+        "version" : "0.64.0"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax",
+      "state" : {
+        "revision" : "79e4b74a295b6eb74a8b585e3a39d29e70c1dbd1",
+        "version" : "603.0.2"
+      }
+    }
+  ],
+  "version" : 3
+}

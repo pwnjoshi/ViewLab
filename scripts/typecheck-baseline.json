@@ -1,0 +1,12 @@
+{
+  "web/studio/js/editor.js": 3,
+  "web/studio/js/landing.js": 26,
+  "web/studio/js/learndemos.js": 4,
+  "web/studio/js/pg/parse.js": 4,
+  "web/studio/js/pg/runtime.js": 2,
+  "web/studio/js/render.js": 4,
+  "web/studio/js/screenshot.js": 2,
+  "web/studio/js/swiftparse.js": 15,
+  "web/studio/js/ui.js": 1,
+  "web/studio/js/zip.js": 1
+}
