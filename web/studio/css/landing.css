@@ -315,3 +315,12 @@ body.landing { background: #000; }
 .f-result { left: auto; right: -4%; bottom: 10%; }
 @media (max-width: 900px) { .f-code { left: 0; bottom: auto; top: 2%; } }
 .nav-install { height: 30px; padding: 0 12px; font-size: 13px; margin-left: 8px; }
+
+.foot-credit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; color: rgba(235, 235, 245, 0.7); }
+.foot-credit a { color: rgba(235, 235, 245, 0.7); }
+.foot-credit a:hover { color: #fff; }
+.foot-credit .heart { color: #ff375f; }
+.foot-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid rgba(235, 235, 245, 0.2); color: #fff !important; }
+.foot-btn svg { color: #ffd60a; }
+.foot-btn:hover { background: rgba(255, 255, 255, 0.08); }
