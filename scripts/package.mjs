@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSeo, SITE } from "./seo.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const web = join(root, "web");
@@ -71,6 +72,14 @@ const from = "./node_modules/@bjorn3/browser_wasi_shim/dist/index.js";
 if (!html.includes(from)) throw new Error("demo.html import map changed; update scripts/package.mjs");
 writeFileSync(join(out, "demo.html"), html.replace(from, "./vendor/browser_wasi_shim/index.js"));
 
+// Search-engine pages (one per lesson), sitemap.xml and robots.txt; absolute URLs point at SITE_URL.
+const lessonPages = await buildSeo(out);
+for (const page of ["index.html", "studio.html"]) {
+  const p = join(out, page);
+  writeFileSync(p, readFileSync(p, "utf8").replaceAll("https://iosviewlab.netlify.app", SITE));
+}
+console.log(`SEO: ${lessonPages} lesson pages, sitemap and robots.txt for ${SITE}`);
+
 // Every file so far: precache list + content hash for the service worker version.
 const files = [];
 const walk = (d) => readdirSync(d).forEach((n) => {
@@ -81,6 +90,7 @@ walk(out);
 const assets = files
   .filter((p) => !/LICENSE/.test(p))
   .map((p) => "./" + relative(out, p).split(sep).join("/"))
+  .filter((p) => !/^\.\/learn\/|^\.\/(sitemap\.xml|robots\.txt)$/.test(p)) // the SEO pages aren't needed offline
   .sort();
 const hash = createHash("sha256");
 for (const p of files.sort()) hash.update(relative(out, p)).update(readFileSync(p));
@@ -99,6 +109,8 @@ writeFileSync(join(out, "_headers"), `/*.wasm
   Cache-Control: no-cache
 /*.html
   Cache-Control: no-cache
+/manifest.webmanifest
+  Content-Type: application/manifest+json
 /studio
   Cache-Control: no-cache
 /run

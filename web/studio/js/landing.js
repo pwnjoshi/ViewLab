@@ -173,7 +173,7 @@ const loadCourse = () => import("./learn/course.js").then(({ SESSIONS }) => {
     }
   }
   $("mini-sessions").replaceChildren(...SESSIONS.slice(0, 4).map((s) => h("div", {}, h("b", { text: String(s.n) }), h("span", { text: s.title }), h("span", { text: `${s.minutes} min` }))));
-  $("syllabus").replaceChildren(...SESSIONS.map((s) => h("li", {}, h("a", { href: `studio#/learn/${s.id}` },
+  $("syllabus").replaceChildren(...SESSIONS.map((s) => h("li", {}, h("a", { href: `learn/${s.id}/` },
     h("span", { class: "num", text: String(s.n) }),
     h("span", {}, h("span", { class: "ttl", text: s.title }), h("span", { class: "cov", text: s.covers })),
     h("span", { class: "min", text: `${s.minutes} min` })))));

@@ -37,3 +37,15 @@ await shot("playground", "/studio#/playground", async () => {
   if (await run.count()) await run.click();
 });
 await browser.close();
+
+// The 1200×630 social-share image (og:image) used by the landing page and lesson pages.
+{
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1, colorScheme: "dark" });
+  await p.goto(base + "/");
+  await p.waitForLoadState("networkidle");
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: fileURLToPath(new URL("../web/og-image.png", import.meta.url)) });
+  await b.close();
+  console.log("saved web/og-image.png");
+}
