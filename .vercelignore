@@ -1,0 +1,8 @@
+deploy
+test-results
+node_modules
+web/node_modules
+framework/.build
+.claude
+playwright-report
+.env.local

@@ -12,3 +12,6 @@ site.zip
 .claude/
 # web/dist (the prebuilt Swift -> Wasm demo) IS committed: CI and Amplify package it without a Swift toolchain.
 # Rebuild it with scripts/build.sh or the "Build Wasm runtime" workflow, then commit the result.
+.vercel
+
+.env*

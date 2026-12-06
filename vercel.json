@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci && npm ci --prefix web",
+  "buildCommand": "npm run typecheck && npm test && npm run package",
+  "outputDirectory": "deploy",
+  "framework": null,
+  "rewrites": [
+    { "source": "/studio", "destination": "/studio.html" },
+    { "source": "/studio/:path([^.]*)", "destination": "/studio.html" },
+    { "source": "/run", "destination": "/run.html" },
+    { "source": "/demo", "destination": "/demo.html" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/about", "destination": "/about.html" }
+  ],
+  "redirects": [
+    { "source": "/:page(studio|run|demo|privacy|terms|about).html", "destination": "/:page", "permanent": true }
+  ],
+  "headers": [
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/(.*).html", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/(.*).wasm", "headers": [{ "key": "Content-Type", "value": "application/wasm" }] },
+    { "source": "/manifest.webmanifest", "headers": [{ "key": "Content-Type", "value": "application/manifest+json" }] }
+  ]
+}

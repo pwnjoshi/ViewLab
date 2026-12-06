@@ -124,7 +124,7 @@ const pages = ["studio", "run", "demo", "privacy", "terms", "about"];
 // Old /studio.html links still load; the page then shows /studio in the address bar itself (no redirect loops).
 writeFileSync(join(out, "_redirects"), [...pages.map((p) => `/${p}  /${p}.html  200`), "/studio/*  /studio.html  200"].join("\n") + "\n"); // Netlify, Cloudflare Pages
 writeFileSync(join(out, "vercel.json"), JSON.stringify({
-  rewrites: [...pages.map((p) => ({ source: `/${p}`, destination: `/${p}.html` })), { source: "/studio/:path*", destination: "/studio.html" }],
+  rewrites: [...pages.map((p) => ({ source: `/${p}`, destination: `/${p}.html` })), { source: "/studio/:path([^.]*)", destination: "/studio.html" }],
   headers: [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] }],
 }, null, 2) + "\n");
 
