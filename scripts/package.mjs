@@ -76,7 +76,7 @@ writeFileSync(join(out, "demo.html"), html.replace(from, "./vendor/browser_wasi_
 const lessonPages = await buildSeo(out);
 for (const page of ["index.html", "studio.html"]) {
   const p = join(out, page);
-  writeFileSync(p, readFileSync(p, "utf8").replaceAll("https://viewlab.netlify.app", SITE));
+  writeFileSync(p, readFileSync(p, "utf8").replaceAll("https://viewlab.pawanjoshi.dev", SITE));
 }
 console.log(`SEO: ${lessonPages} lesson pages, sitemap and robots.txt for ${SITE}`);
 
@@ -120,11 +120,11 @@ writeFileSync(join(out, "_headers"), `/*.wasm
 `);
 // Clean URLs (/studio, not /studio.html). The build also has a studio/ folder (scripts and styles), so a host
 // could answer /studio with that folder: say explicitly which file each clean URL is.
-const pages = ["studio", "run", "demo"];
+const pages = ["studio", "run", "demo", "privacy", "terms", "about"];
 // Old /studio.html links still load; the page then shows /studio in the address bar itself (no redirect loops).
-writeFileSync(join(out, "_redirects"), pages.map((p) => `/${p}  /${p}.html  200`).join("\n") + "\n"); // Netlify, Cloudflare Pages
+writeFileSync(join(out, "_redirects"), [...pages.map((p) => `/${p}  /${p}.html  200`), "/studio/*  /studio.html  200"].join("\n") + "\n"); // Netlify, Cloudflare Pages
 writeFileSync(join(out, "vercel.json"), JSON.stringify({
-  rewrites: pages.map((p) => ({ source: `/${p}`, destination: `/${p}.html` })),
+  rewrites: [...pages.map((p) => ({ source: `/${p}`, destination: `/${p}.html` })), { source: "/studio/:path*", destination: "/studio.html" }],
   headers: [{ source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] }],
 }, null, 2) + "\n");
 

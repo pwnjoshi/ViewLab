@@ -1,6 +1,7 @@
 // Swift Playground: write plain Swift and see results per line, like an Xcode playground.
 // The code runs in a Web Worker through the interpreter in pg/runtime.js (a subset of Swift).
 import { h, icon } from "./icons.js";
+import { go } from "./nav.js";
 import { CodeEditor } from "./codeeditor.js";
 import { cycleTheme, fullscreenButton, menu, sheet, themeIcon, toast } from "./ui.js";
 import { EXAMPLES } from "./pg/examples.js";
@@ -28,7 +29,7 @@ export function createPlayground(name = "MyPlayground", code = EXAMPLES[0].code)
 export function openPlayground(app, id) {
   let list = listPlaygrounds();
   let pg = list.find((p) => p.id === id);
-  if (!pg) { pg = createPlayground(); history.replaceState(null, "", `#/playground/${pg.id}`); list = listPlaygrounds(); }
+  if (!pg) { pg = createPlayground(); history.replaceState(null, "", `/studio/playground/${pg.id}`); list = listPlaygrounds(); }
   const prefs = { auto: true, console: 200, results: 300, ...safeJSON(localStorage.getItem(PREFS)) };
   const savePrefs = () => localStorage.setItem(PREFS, JSON.stringify(prefs));
   document.title = `${pg.name} · Swift Playground`;
@@ -49,7 +50,7 @@ export function openPlayground(app, id) {
   const helpBtn = h("button", { class: "btn btn-icon btn-ghost", title: "What Swift runs here", "aria-label": "What Swift runs here", onclick: () => showHelp() }, icon("questionmark.circle"));
 
   const bar = h("header", { class: "bar glass" },
-    h("a", { class: "btn btn-icon btn-ghost", href: "#/", title: "All projects", "aria-label": "All projects" }, icon("chevron.left")),
+    h("a", { class: "btn btn-icon btn-ghost", href: "/studio", title: "All projects", "aria-label": "All projects" }, icon("chevron.left")),
     h("div", { class: "pg-badge", "aria-hidden": "true" }, icon("swift")),
     titleInput,
     h("div", { class: "sep hide-sm" }), runBtn, stopBtn, activity,
@@ -204,17 +205,17 @@ export function openPlayground(app, id) {
     menu(anchor, EXAMPLES.map((ex) => ({ label: `${ex.title} · ${ex.summary}`, icon: "doc.text",
       onClick: () => {
         const p = createPlayground(ex.title, ex.code);
-        location.hash = `#/playground/${p.id}`;
+        go(`/studio/playground/${p.id}`);
       } })), { align: "right" });
   }
   function fileMenu(anchor) {
     const others = listPlaygrounds().filter((p) => p.id !== pg.id).slice(0, 8);
     menu(anchor, [
-      { label: "New Playground", icon: "plus", onClick: () => { flush(); const p = createPlayground("MyPlayground", "// A blank playground\n\nprint(\"Hello, playground\")\n"); location.hash = `#/playground/${p.id}`; } },
-      { label: "Duplicate", icon: "doc.on.doc", onClick: () => { flush(); const p = createPlayground(pg.name + " copy", ed.value); location.hash = `#/playground/${p.id}`; } },
+      { label: "New Playground", icon: "plus", onClick: () => { flush(); const p = createPlayground("MyPlayground", "// A blank playground\n\nprint(\"Hello, playground\")\n"); go(`/studio/playground/${p.id}`); } },
+      { label: "Duplicate", icon: "doc.on.doc", onClick: () => { flush(); const p = createPlayground(pg.name + " copy", ed.value); go(`/studio/playground/${p.id}`); } },
       { label: "Download .swift file", icon: "square.and.arrow.down", onClick: () => download() },
       { label: "Copy code", icon: "doc.on.doc", onClick: () => navigator.clipboard?.writeText(ed.value).then(() => toast("Code copied")) },
-      ...(others.length ? ["-", ...others.map((p) => ({ label: p.name, icon: "swift", onClick: () => { flush(); location.hash = `#/playground/${p.id}`; } }))] : []),
+      ...(others.length ? ["-", ...others.map((p) => ({ label: p.name, icon: "swift", onClick: () => { flush(); go(`/studio/playground/${p.id}`); } }))] : []),
       "-",
       { label: "Delete Playground", icon: "trash", danger: true, onClick: () => remove() },
     ]);
@@ -230,7 +231,7 @@ export function openPlayground(app, id) {
     if (!confirm(`Delete “${pg.name}”? This can't be undone.`)) return;
     clearTimeout(saveTimer);
     savePlaygrounds(listPlaygrounds().filter((p) => p.id !== pg.id));
-    location.hash = "#/";
+    go("/studio");
     toast("Playground deleted");
   }
   function showHelp() {

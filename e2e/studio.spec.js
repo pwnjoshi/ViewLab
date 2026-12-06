@@ -3,8 +3,8 @@ import { watchErrors } from "./helpers.js";
 
 test("a template opens in the editor, shows code and accepts a new component", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/demo/settings");
-  await expect(page).toHaveURL(/#\/p\//);
+  await page.goto("/studio/demo/settings");
+  await expect(page).toHaveURL(/\/studio\/p\//);
   const items = page.locator(".lib-item:not([disabled])");
   await expect(items.first()).toBeVisible();
   await items.first().click();
@@ -15,8 +15,8 @@ test("a template opens in the editor, shows code and accepts a new component", a
 
 test("every library component can be added without errors", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/demo/settings");
-  await expect(page).toHaveURL(/#\/p\//);
+  await page.goto("/studio/demo/settings");
+  await expect(page).toHaveURL(/\/studio\/p\//);
   const n = await page.locator(".lib-item").count();
   expect(n).toBeGreaterThan(50);
   for (let i = 0; i < n; i++) {
@@ -28,7 +28,7 @@ test("every library component can be added without errors", async ({ page }) => 
 
 test("the Playground runs Swift", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/playground/new");
+  await page.goto("/studio/playground/new");
   const input = page.locator(".ce-input").first();
   await input.click();
   await page.keyboard.press("Control+A");

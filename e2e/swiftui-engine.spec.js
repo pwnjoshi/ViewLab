@@ -298,7 +298,7 @@ struct Small: View { var body: some View { Text("Small view") } }
 for (const c of CASES) {
   test(`SwiftUI engine: ${c.name}`, async ({ page }) => {
     const errors = watchErrors(page);
-    await page.goto("/studio#/learn/s0/how");
+    await page.goto("/studio/learn/s0/how");
     const fig = page.locator(".lr-pv").first();
     await fig.locator("textarea").evaluate((ta, code) => {
       /** @type {HTMLTextAreaElement} */ (ta).value = `import SwiftUI\n\n${code}`;
@@ -328,7 +328,7 @@ test("every lesson's live previews start without an error", async ({ page }) => 
   const errors = watchErrors(page);
   let total = 0;
   for (const id of ["s0", "s3", "s4", "s5", "s6", "s7", "s8"]) {
-    await page.goto(`/studio#/learn/${id}`);
+    await page.goto(`/studio/learn/${id}`);
     await expect(page.locator(".lr-sec").first()).toBeVisible();
     total += await page.locator(".lr-pv").count();
     await expect(page.locator(".lr-pv-status.err")).toHaveCount(0);

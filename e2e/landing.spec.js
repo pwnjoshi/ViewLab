@@ -16,10 +16,10 @@ test("landing page loads, shows real counts and runs Swift", async ({ page }) =>
 });
 
 test("clean URLs: /studio works and old /studio.html links redirect to it", async ({ page }) => {
-  await page.goto("/studio#/learn");
+  await page.goto("/studio/learn");
   await expect(page).toHaveTitle(/Learn/);
   await page.goto("/studio.html#/learn/s0");
-  await expect(page).toHaveURL(/\/studio#\/learn\/s0$/);
+  await expect(page).toHaveURL(/\/studio\/learn\/s0$/); // old #/ links move to clean paths
   await expect(page.locator(".lr-sec").first()).toBeVisible();
   await page.goto("/");
   for (const href of await page.locator("a[href]").evaluateAll((as) => as.map((a) => a.getAttribute("href")))) expect(href).not.toMatch(/\.html/);
@@ -38,6 +38,23 @@ test("search pages: every lesson has a crawlable page with metadata (packaged bu
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`/learn/${id}/$`));
     expect((await page.locator('meta[name="description"]').getAttribute("content")).length).toBeGreaterThan(50);
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
-    await expect(page.locator(`a[href="/studio#/learn/${id}"]`).first()).toBeVisible();
+    await expect(page.locator(`a[href="/studio/learn/${id}"]`).first()).toBeVisible();
   }
+});
+
+test("clean paths: studio routes load directly, links work without reloads, and pages exist", async ({ page }) => {
+  await page.goto("/studio/learn/s1");
+  await expect(page.locator(".lr-sec").first()).toBeVisible();
+  await page.goto("/studio");
+  await page.getByRole("link", { name: /Learn/ }).first().click();
+  await expect(page).toHaveURL(/\/studio\/learn$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/studio$/);
+  for (const [path, title] of [["/about", /About/], ["/privacy", /Privacy/], ["/terms", /Terms/]]) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(title);
+  }
+  const res = await page.goto("/no-such-page");
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole("heading", { name: /isn't here/ })).toBeVisible();
 });

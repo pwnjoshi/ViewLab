@@ -4,6 +4,7 @@
 // Lessons live in learn/*.js as plain data (format: learn/README.md); this file only renders them.
 // Plain-Swift samples run in the Playground interpreter (via swiftrun.js); SwiftUI samples are shown as code.
 import { h, icon } from "./icons.js";
+import { go } from "./nav.js";
 import { CodeEditor, highlightSwift } from "./codeeditor.js";
 import { SESSIONS } from "./learn/course.js";
 import { LABS } from "./learn/labs.js";
@@ -56,7 +57,7 @@ export function codeView(code, { cls = "" } = {}) {
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast("Copied"); } catch { toast("Couldn't copy: select the code and copy it"); }
 }
-export function bar(title, { back = "#/learn", backLabel = "Learn", extra = [] } = {}) {
+export function bar(title, { back = "/studio/learn", backLabel = "Learn", extra = [] } = {}) {
   const themeBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Theme", "aria-label": "Change theme",
     onclick: () => { cycleTheme(); themeBtn.replaceChildren(icon(themeIcon())); } }, icon(themeIcon()));
   return h("header", { class: "bar glass lr-bar" },
@@ -83,7 +84,7 @@ export function openLearn(app, id, action) {
   else if (id === "practical") { document.title = "Practical exam · Learn"; practicalPage(app, onCleanup); }
   else {
     const s = sessionById(id);
-    if (!s) { location.hash = "#/learn"; return () => {}; }
+    if (!s) { go("/studio/learn"); return () => {}; }
     document.title = `${s.n}. ${s.title} · Learn`;
     lesson(app, s, action, onCleanup);
   }
@@ -106,7 +107,7 @@ function hub(app) {
   const cards = SESSIONS.map((s) => {
     const p = sessionProgress(s);
     const q = P.quiz[s.id];
-    return h(s.draft ? "div" : "a", { class: `lr-card${s.draft ? " draft" : ""}${P.done[s.id] ? " done" : ""}`, href: s.draft ? null : `#/learn/${s.id}` },
+    return h(s.draft ? "div" : "a", { class: `lr-card${s.draft ? " draft" : ""}${P.done[s.id] ? " done" : ""}`, href: s.draft ? null : `/studio/learn/${s.id}` },
       h("div", { class: "lr-card-top" },
         h("div", { class: "lr-num", text: String(s.n) }),
         h("div", { class: "lr-card-ring" }, ring(p), P.done[s.id] ? icon("checkmark", { size: 16 }) : h("span", { text: `${Math.round(p * 100)}%` }))),
@@ -140,7 +141,7 @@ function hub(app) {
 
   const examsTaken = P.exams.length;
   const lastExam = P.exams[P.exams.length - 1];
-  app.append(bar("Learn Swift & SwiftUI", { back: "#/", backLabel: "Projects" }),
+  app.append(bar("Learn Swift & SwiftUI", { back: "/studio", backLabel: "Projects" }),
     h("main", { class: "lr-hub" },
       h("section", { class: "lr-hero" },
         h("div", {},
@@ -148,13 +149,13 @@ function hub(app) {
           h("h1", { text: "Swift & SwiftUI, exam-ready in 8 sessions" }),
           h("p", { text: `${SESSIONS.length} sessions, about ${Math.floor(totalMin / 60)} h ${totalMin % 60} min. Each concept comes as definition, syntax, a runnable example, the differences examiners ask about, exam traps and viva answers.` }),
           h("div", { class: "lr-hero-actions" },
-            next ? h("a", { class: "btn btn-primary", href: `#/learn/${next.id}` }, icon("play.fill"), P.done[next.id] ? `Review session ${next.n}` : overall > 0 ? `Continue: session ${next.n}` : next.n === 0 ? "Start: Exam essentials" : `Start session ${next.n}`) : null,
-            h("a", { class: "btn", href: "#/learn/cram" }, icon("bolt.fill"), "Exam in 4–5 hours"),
-            h("a", { class: "btn", href: "#/learn/labs" }, icon("hammer"), "Lab workbook"),
-            h("a", { class: "btn", href: "#/learn/exam" }, icon("timer"), "Mock exam"),
-            h("a", { class: "btn", href: "#/learn/practical" }, icon("hammer"), "Practical exam"),
-            h("a", { class: "btn", href: "#/learn/viva" }, icon("message"), "Viva drill"),
-            h("a", { class: "btn", href: "#/learn/traps" }, icon("exclamationmark.triangle"), "Exam traps"))),
+            next ? h("a", { class: "btn btn-primary", href: `/studio/learn/${next.id}` }, icon("play.fill"), P.done[next.id] ? `Review session ${next.n}` : overall > 0 ? `Continue: session ${next.n}` : next.n === 0 ? "Start: Exam essentials" : `Start session ${next.n}`) : null,
+            h("a", { class: "btn", href: "/studio/learn/cram" }, icon("bolt.fill"), "Exam in 4–5 hours"),
+            h("a", { class: "btn", href: "/studio/learn/labs" }, icon("hammer"), "Lab workbook"),
+            h("a", { class: "btn", href: "/studio/learn/exam" }, icon("timer"), "Mock exam"),
+            h("a", { class: "btn", href: "/studio/learn/practical" }, icon("hammer"), "Practical exam"),
+            h("a", { class: "btn", href: "/studio/learn/viva" }, icon("message"), "Viva drill"),
+            h("a", { class: "btn", href: "/studio/learn/traps" }, icon("exclamationmark.triangle"), "Exam traps"))),
         h("div", { class: "lr-hero-stat" },
           ring(overall, 120),
           h("div", { class: "lr-hero-pct" }, h("strong", { text: `${Math.round(overall * 100)}%` }), h("span", { text: "complete" })),
@@ -162,12 +163,12 @@ function hub(app) {
       h("div", { class: "lr-hub-grid" },
         h("section", {},
           h("div", { class: "lr-tracks" },
-            h("a", { class: "lr-track cram", href: "#/learn/cram" },
+            h("a", { class: "lr-track cram", href: "/studio/learn/cram" },
               h("div", { class: "lr-track-ic" }, icon("bolt.fill", { size: 20 })),
               h("div", {}, h("h3", { text: "Exam in 4–5 hours" }),
                 h("p", { text: "A timed route through only the high-yield sections, with quizzes, a mock exam and a viva round." }),
                 h("span", { class: "lr-track-meta", text: `${cramDone()}/${CRAM.steps.length} steps done` }))),
-            h("a", { class: "lr-track labs", href: "#/learn/labs" },
+            h("a", { class: "lr-track labs", href: "/studio/learn/labs" },
               h("div", { class: "lr-track-ic" }, icon("hammer", { size: 20 })),
               h("div", {}, h("h3", { text: "Lab workbook" }),
                 h("p", { text: "Practical builds with starter code, solutions, tests, bug hunts and 'why' questions, organised by topic." }),
@@ -192,8 +193,8 @@ function lesson(app, s, focusId, onCleanup) {
   const toc = h("nav", { class: "lr-toc", "aria-label": "In this session" });
   const tocLinks = new Map();
   const tocItem = (id, label, extraCls = "") => {
-    const a = h("a", { href: `#/learn/${s.id}/${id}`, class: `${extraCls}${read.has(id) ? " read" : ""}`,
-      onclick: (e) => { e.preventDefault(); document.getElementById(`lr-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); history.replaceState(null, "", `#/learn/${s.id}/${id}`); } },
+    const a = h("a", { href: `/studio/learn/${s.id}/${id}`, class: `${extraCls}${read.has(id) ? " read" : ""}`,
+      onclick: (e) => { e.preventDefault(); document.getElementById(`lr-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); history.replaceState(null, "", `/studio/learn/${s.id}/${id}`); } },
       h("span", { class: "dot" }), h("span", { text: label }));
     tocLinks.set(id, a);
     return a;
@@ -230,7 +231,7 @@ function lesson(app, s, focusId, onCleanup) {
   const units = LABS.filter((u) => u.session === s.id);
   if (units.length) main.append(h("div", { class: "lr-callout studio" }, icon("hammer", { size: 16 }),
     h("div", {}, h("strong", { text: "More practice. " }), `The Lab workbook has ${units.reduce((m, u) => m + u.projects.length, 0)} builds for this session.`,
-      h("div", { class: "lr-callout-actions" }, units.map((u) => h("a", { class: "btn btn-small", href: `#/learn/labs/${u.id}` }, icon("hammer", { size: 13 }), u.title))))));
+      h("div", { class: "lr-callout-actions" }, units.map((u) => h("a", { class: "btn btn-small", href: `/studio/learn/labs/${u.id}` }, icon("hammer", { size: 13 }), u.title))))));
   if (s.traps?.length) main.append(h("section", { class: "lr-sec", id: "lr-traps", "data-sec": "traps" },
     h("h2", { class: "lr-sec-title" }, icon("exclamationmark.triangle", { size: 20 }), "Exam traps: revise before the exam"),
     trapTable(s.traps)));
@@ -255,9 +256,9 @@ function lesson(app, s, focusId, onCleanup) {
   const drawDone = () => { doneBtn.className = `btn ${P.done[s.id] ? "" : "btn-primary"}`; doneBtn.replaceChildren(icon(P.done[s.id] ? "checkmark.circle" : "checkmark"), P.done[s.id] ? "Completed" : "Mark session complete"); };
   drawDone();
   main.append(h("footer", { class: "lr-foot" },
-    prev ? h("a", { class: "btn", href: `#/learn/${prev.id}` }, icon("chevron.left"), `${prev.n}. ${prev.title}`) : h("span"),
+    prev ? h("a", { class: "btn", href: `/studio/learn/${prev.id}` }, icon("chevron.left"), `${prev.n}. ${prev.title}`) : h("span"),
     doneBtn,
-    next ? h("a", { class: "btn btn-primary", href: `#/learn/${next.id}` }, `${next.n}. ${next.title}`, icon("chevron.right")) : h("a", { class: "btn btn-primary", href: "#/learn/exam" }, "Take the mock exam", icon("chevron.right"))));
+    next ? h("a", { class: "btn btn-primary", href: `/studio/learn/${next.id}` }, `${next.n}. ${next.title}`, icon("chevron.right")) : h("a", { class: "btn btn-primary", href: "/studio/learn/exam" }, "Take the mock exam", icon("chevron.right"))));
 
   const focusBtn = h("button", { class: "btn btn-ghost", title: "Focus: hide the sidebar", onclick: () => {
     document.body.classList.toggle("lr-focus");
@@ -321,7 +322,7 @@ function block(b, s) {
   }
   if (b.studio) return h("div", { class: "lr-callout studio" }, icon("square.grid.2x2", { size: 16 }),
     h("div", {}, rich(b.text ?? "Try it in the Studio's visual designer."),
-      h("div", { class: "lr-callout-actions" }, h("a", { class: "btn btn-small", href: `#/demo/${b.studio}`, title: "Makes a new Studio project from this template" }, icon("arrow.up.right.square"), "Open in the Studio"))));
+      h("div", { class: "lr-callout-actions" }, h("a", { class: "btn btn-small", href: `/studio/demo/${b.studio}`, title: "Makes a new Studio project from this template" }, icon("arrow.up.right.square"), "Open in the Studio"))));
   return h("div");
 }
 
@@ -437,7 +438,7 @@ function runCell(b, s) {
       h("span", { class: "lr-fig-cap", text: "Edit it and run it again." }),
       h("div", { class: "grow" }),
       h("button", { class: "btn btn-ghost btn-small", title: "Back to the original code", onclick: () => { ed.setValue(original); cell.holder.style.height = `${original.split("\n").length * 20 + 22}px`; box.hidden = true; ed.setDiagnostics?.([]); } }, icon("arrow.uturn.backward", { size: 14 })),
-      h("button", { class: "btn btn-ghost btn-small", title: "Open in the Playground", onclick: () => { const pg = createPlayground(`Session ${s.n} example`, ed.value); location.hash = `#/playground/${pg.id}`; } }, icon("arrow.up.right.square", { size: 14 })),
+      h("button", { class: "btn btn-ghost btn-small", title: "Open in the Playground", onclick: () => { const pg = createPlayground(`Session ${s.n} example`, ed.value); go(`/studio/playground/${pg.id}`); } }, icon("arrow.up.right.square", { size: 14 })),
       runBtn),
     cell.holder, box);
 }
@@ -568,7 +569,7 @@ export function project(p, s) {
   const actions = [];
   if (p.playground) actions.push(h("button", { class: "btn btn-primary btn-small", onclick: () => {
     const pg = createPlayground(p.title, p.files.map((f) => clean(f.code)).join("\n\n"));
-    location.hash = `#/playground/${pg.id}`;
+    go(`/studio/playground/${pg.id}`);
   } }, icon("swift", { size: 14 }), "Open in the Playground"));
   else actions.push(h("button", { class: "btn btn-primary btn-small", onclick: () => {
     const files = {};
@@ -577,7 +578,7 @@ export function project(p, s) {
   } }, icon("square.and.arrow.down", { size: 14 }), "Download for Xcode"));
   actions.push(h("button", { class: "btn btn-small", onclick: () => copyText(curFiles().map((f) => `// ${f.name}\n${clean(f.code)}`).join("\n\n")) }, icon("doc.on.doc", { size: 14 }), "Copy all"));
   if (solBtn) actions.unshift(solBtn);
-  if (p.studio) actions.push(h("a", { class: "btn btn-small", href: `#/demo/${p.studio}`, title: "A Studio template with a similar layout" }, icon("square.grid.2x2", { size: 14 }), "Start in the Studio"));
+  if (p.studio) actions.push(h("a", { class: "btn btn-small", href: `/studio/demo/${p.studio}`, title: "A Studio template with a similar layout" }, icon("square.grid.2x2", { size: 14 }), "Start in the Studio"));
   const filesBox = h("div", { class: "lr-project-files" }, h("div", { class: "lr-fig-head" }, fileTabs, h("div", { class: "grow" }), ...actions), fileView);
   return h("div", { class: "lr-project", id: `lr-p-${p.id}` },
     h("div", { class: "lr-project-head" },
@@ -698,7 +699,7 @@ function trapsPage(app) {
     const q = search.value.toLowerCase();
     body.replaceChildren(...live().filter((s) => s.traps?.length).map((s) => {
       const rows = s.traps.filter(([a, b]) => !q || (a + " " + b).toLowerCase().includes(q));
-      return rows.length ? h("section", { class: "lr-sec" }, h("h2", { class: "lr-sec-title" }, h("span", { class: "lr-sec-n", text: String(s.n) }), h("a", { href: `#/learn/${s.id}`, text: s.title })), trapTable(rows)) : null;
+      return rows.length ? h("section", { class: "lr-sec" }, h("h2", { class: "lr-sec-title" }, h("span", { class: "lr-sec-n", text: String(s.n) }), h("a", { href: `/studio/learn/${s.id}`, text: s.title })), trapTable(rows)) : null;
     }).filter(Boolean));
   };
   search.addEventListener("input", draw);
@@ -763,9 +764,9 @@ function exam(app, onCleanup) {
       breakdown.replaceChildren(h("h2", { class: "lr-h2", text: "By session" }),
         h("div", { class: "lr-breakdown" }, Object.entries(bySession).sort((a, b) => Number(a[0]) - Number(b[0])).map(([n, b]) => {
           const s = SESSIONS.find((x) => x.n === Number(n));
-          return h("a", { class: "lr-bd-row", href: `#/learn/${s.id}` }, h("span", { text: `${n}. ${s.title}` }), h("div", { class: "lr-bd-bar" }, h("div", { style: { width: `${(b.ok / b.n) * 100}%` } })), h("span", { text: `${b.ok}/${b.n}` }));
+          return h("a", { class: "lr-bd-row", href: `/studio/learn/${s.id}` }, h("span", { text: `${n}. ${s.title}` }), h("div", { class: "lr-bd-bar" }, h("div", { style: { width: `${(b.ok / b.n) * 100}%` } })), h("span", { text: `${b.ok}/${b.n}` }));
         })),
-        h("div", { class: "lr-exam-row" }, h("button", { class: "btn", onclick: setup }, icon("arrow.clockwise"), "New exam"), h("a", { class: "btn", href: "#/learn" }, "Back to the course")));
+        h("div", { class: "lr-exam-row" }, h("button", { class: "btn", onclick: setup }, icon("arrow.clockwise"), "New exam"), h("a", { class: "btn", href: "/studio/learn" }, "Back to the course")));
       clock.textContent = "Finished";
     } });
     const breakdown = h("div", { class: "lr-breakdown-wrap" });

@@ -20,19 +20,19 @@ const shot = async (name, url, prep) => {
 };
 
 await shot("landing", "/");
-await shot("learn", "/studio#/learn");
-await shot("live-preview", "/studio#/learn/s0/layout", async () => {
+await shot("learn", "/studio/learn");
+await shot("live-preview", "/studio/learn/s0/layout", async () => {
   await page.locator(".lr-pv").filter({ hasText: "OrderDemo" }).scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollBy(0, 120));
 });
-await shot("live-navigation", "/studio#/learn/s0/nav", async () => {
+await shot("live-navigation", "/studio/learn/s0/nav", async () => {
   const fig = page.locator(".lr-pv").filter({ hasText: "CitiesView" });
   await fig.scrollIntoViewIfNeeded();
   await page.evaluate(() => window.scrollBy(0, 120));
   await fig.locator(".lr-pv-phone").getByRole("button", { name: "Delhi" }).click();
 });
-await shot("studio", "/studio#/demo/tabs");
-await shot("playground", "/studio#/playground", async () => {
+await shot("studio", "/studio/demo/tabs");
+await shot("playground", "/studio/playground", async () => {
   const run = page.getByRole("button", { name: /^Run/ }).first();
   if (await run.count()) await run.click();
 });

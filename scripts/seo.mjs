@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-export const SITE = (process.env.SITE_URL ?? "https://viewlab.netlify.app").replace(/\/$/, "");
+export const SITE = (process.env.SITE_URL ?? "https://viewlab.pawanjoshi.dev").replace(/\/$/, "");
 
 /** Lesson modules are ES modules inside web/ (a CommonJS package), so load a copy marked as ESM. */
 async function loadSessions() {
@@ -99,7 +99,7 @@ function page({ path, title, description, body, jsonld }) {
 </head>
 <body>
 <header><a class="brand" href="/"><img src="/icons/icon-192.png" alt="" width="26" height="26">ViewLab</a>
-<nav><a href="/learn/">Lessons</a><a href="/studio#/playground">Playground</a><a href="/studio">Open the app</a></nav></header>
+<nav><a href="/learn/">Lessons</a><a href="/studio/playground">Playground</a><a href="/studio">Open the app</a></nav></header>
 <main>
 ${body}
 </main>
@@ -128,16 +128,16 @@ function lessonPage(s, all) {
 <h1>${esc(s.title)}</h1>
 <p class="lead">${rich(s.summary ?? "")}</p>
 <p>About ${s.minutes ?? 30} minutes · covers ${rich(s.covers ?? "")}</p>
-<a class="cta" href="/studio#/learn/${s.id}">Open the interactive lesson (live previews, quizzes) →</a>
+<a class="cta" href="/studio/learn/${s.id}">Open the interactive lesson (live previews, quizzes) →</a>
 ${s.goals?.length ? `<h2>What you'll learn</h2><ul>${s.goals.map((g) => `<li>${rich(g)}</li>`).join("")}</ul>` : ""}
 <h2>Contents</h2><ol class="toc">${sections.map((sec) => `<li><a href="#${esc(sec.id)}">${esc(sec.title)}</a></li>`).join("")}</ol>
 ${sections.map((sec) => `<section id="${esc(sec.id)}"><h2>${esc(sec.title)}</h2>${(sec.blocks ?? []).map(block).join("\n")}
-<p><a href="/studio#/learn/${s.id}/${esc(sec.id)}">Try “${esc(sec.title)}” with live code →</a></p></section>`).join("\n")}
+<p><a href="/studio/learn/${s.id}/${esc(sec.id)}">Try “${esc(sec.title)}” with live code →</a></p></section>`).join("\n")}
 ${s.traps?.length ? `<h2 id="traps">Exam traps</h2><div class="tw"><table><thead><tr><th>Code or claim</th><th>What really happens</th></tr></thead><tbody>${s.traps.map(([a, b]) => `<tr><td>${rich(a)}</td><td>${rich(b)}</td></tr>`).join("")}</tbody></table></div>` : ""}
 ${s.viva?.length ? `<h2 id="viva">Viva questions and answers</h2>${s.viva.map(([q, a]) => `<h3>${rich(q)}</h3><p>${rich(a)}</p>`).join("\n")}` : ""}
 ${s.quiz?.length ? `<h2 id="quiz">Quiz</h2><ol>${s.quiz.map((q) => `<li><p>${rich(q.q)}</p><details><summary>Show the answer</summary><p>${rich(q.options?.[q.answer] ?? "")}</p>${q.why ? `<p>${rich(q.why)}</p>` : ""}</details></li>`).join("")}</ol>` : ""}
 <p>${prev ? `← <a href="/learn/${prev.id}/">${esc(prev.title)}</a>` : ""}${prev && next ? " · " : ""}${next ? `<a href="/learn/${next.id}/">${esc(next.title)}</a> →` : ""}</p>
-<a class="cta" href="/studio#/learn/${s.id}">Practise this lesson interactively →</a>`;
+<a class="cta" href="/studio/learn/${s.id}">Practise this lesson interactively →</a>`;
   const jsonld = [
     { "@context": "https://schema.org", "@type": "LearningResource", name: s.title, description, url: `${SITE}${path}`,
       learningResourceType: "Lesson", educationalLevel: "Beginner to intermediate", inLanguage: "en", isAccessibleForFree: true,
@@ -157,7 +157,7 @@ function coursePage(all) {
 <p class="lead">Nine short sessions that take you from your first SwiftUI screen to navigation, data flow, lifecycle,
 SwiftData and Charts. Every SwiftUI example runs live beside an iPhone preview, and plain Swift runs as you type,
 so you can learn on Windows, Linux or a Chromebook.</p>
-<a class="cta" href="/studio#/learn">Start the interactive course →</a>
+<a class="cta" href="/studio/learn">Start the interactive course →</a>
 <ul class="cards">${all.map((s) => `<li><a href="/learn/${s.id}/">${s.n}. ${esc(s.title)}</a><p>${rich(clip(plain(s.summary ?? s.covers ?? ""), 170))}</p><small>About ${s.minutes ?? 30} min</small></li>`).join("")}</ul>
 <h2>What's in the course</h2>
 <ul><li>Live SwiftUI previews: edit the code and the phone updates. <code>@State</code>, <code>@Binding</code>, <code>@Observable</code>, NavigationStack, sheets and alerts really run.</li>
@@ -188,7 +188,7 @@ export async function buildSeo(out) {
     writeFileSync(join(out, "learn", s.id, "index.html"), lessonPage(s, all));
   }
   const today = new Date().toISOString().slice(0, 10);
-  const urls = [["/", "1.0"], ["/learn/", "0.9"], ...all.map((s) => [`/learn/${s.id}/`, "0.8"]), ["/studio", "0.7"]];
+  const urls = [["/", "1.0"], ["/learn/", "0.9"], ...all.map((s) => [`/learn/${s.id}/`, "0.8"]), ["/studio", "0.7"], ["/about", "0.5"], ["/privacy", "0.3"], ["/terms", "0.3"]];
   writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map(([p, pr]) => `  <url><loc>${SITE}${p}</loc><lastmod>${today}</lastmod><priority>${pr}</priority></url>`).join("\n")}

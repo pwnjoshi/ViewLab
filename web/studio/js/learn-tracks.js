@@ -42,14 +42,14 @@ export function cramPage(app) {
       } });
       const refs = (x.sections ?? []).map(sectionRef).filter(Boolean);
       const acts = [];
-      if (refs.length) acts.push(h("a", { class: "btn btn-primary btn-small", href: `#/learn/${refs[0].s.id}/${refs[0].sec.id}` }, icon("play.fill", { size: 12 }), "Start"));
-      if (x.quiz) acts.push(h("a", { class: "btn btn-small", href: `#/learn/${x.quiz}/quiz` }, icon("checklist", { size: 13 }), "Quiz"));
-      if (x.kind === "exam") acts.push(h("a", { class: "btn btn-primary btn-small", href: "#/learn/exam" }, icon("timer", { size: 13 }), "Start the mock exam"));
-      if (x.kind === "traps") acts.push(h("a", { class: "btn btn-primary btn-small", href: "#/learn/traps" }, icon("exclamationmark.triangle", { size: 13 }), "Open the traps"));
-      if (x.kind === "viva") acts.push(h("a", { class: "btn btn-primary btn-small", href: "#/learn/viva" }, icon("message", { size: 13 }), "Open the viva drill"));
-      if (x.kind === "lab") for (const uid of x.labs ?? []) { const u = LABS.find((l) => l.id === uid); if (u) acts.push(h("a", { class: "btn btn-small", href: `#/learn/labs/${u.id}` }, icon("hammer", { size: 13 }), u.title)); }
-      if (x.kind === "lab") acts.unshift(h("a", { class: "btn btn-primary btn-small", href: "#/learn/practical" }, icon("timer", { size: 13 }), "Practical exam simulation"));
-      if (x.kind === "lab" && !acts.length) acts.push(h("a", { class: "btn btn-small", href: "#/learn/labs" }, icon("hammer", { size: 13 }), "Open the Lab workbook"));
+      if (refs.length) acts.push(h("a", { class: "btn btn-primary btn-small", href: `/studio/learn/${refs[0].s.id}/${refs[0].sec.id}` }, icon("play.fill", { size: 12 }), "Start"));
+      if (x.quiz) acts.push(h("a", { class: "btn btn-small", href: `/studio/learn/${x.quiz}/quiz` }, icon("checklist", { size: 13 }), "Quiz"));
+      if (x.kind === "exam") acts.push(h("a", { class: "btn btn-primary btn-small", href: "/studio/learn/exam" }, icon("timer", { size: 13 }), "Start the mock exam"));
+      if (x.kind === "traps") acts.push(h("a", { class: "btn btn-primary btn-small", href: "/studio/learn/traps" }, icon("exclamationmark.triangle", { size: 13 }), "Open the traps"));
+      if (x.kind === "viva") acts.push(h("a", { class: "btn btn-primary btn-small", href: "/studio/learn/viva" }, icon("message", { size: 13 }), "Open the viva drill"));
+      if (x.kind === "lab") for (const uid of x.labs ?? []) { const u = LABS.find((l) => l.id === uid); if (u) acts.push(h("a", { class: "btn btn-small", href: `/studio/learn/labs/${u.id}` }, icon("hammer", { size: 13 }), u.title)); }
+      if (x.kind === "lab") acts.unshift(h("a", { class: "btn btn-primary btn-small", href: "/studio/learn/practical" }, icon("timer", { size: 13 }), "Practical exam simulation"));
+      if (x.kind === "lab" && !acts.length) acts.push(h("a", { class: "btn btn-small", href: "/studio/learn/labs" }, icon("hammer", { size: 13 }), "Open the Lab workbook"));
       return h("li", { class: `lr-cram-step ${x.kind}${P.cram[x.id] ? " done" : ""}` },
         h("div", { class: "lr-cram-time" }, h("span", { text: fmt(from) }), h("small", { text: `${x.minutes} min` })),
         h("div", { class: "lr-cram-dot" }, P.cram[x.id] ? icon("checkmark", { size: 12 }) : h("span", { text: String(i + 1) })),
@@ -57,7 +57,7 @@ export function cramPage(app) {
           h("div", { class: "lr-cram-top" }, h("h3", { text: x.title }), x.full ? h("span", { class: "chip", text: "5-hour plan" }) : null, h("div", { class: "grow" }),
             x.kind === "break" ? null : h("label", { class: "lr-cram-check" }, check, h("span", { text: "Done" }))),
           x.why ? h("p", { class: "lr-muted" }, rich(x.why)) : null,
-          refs.length ? h("div", { class: "lr-cram-refs" }, refs.map((r) => h("a", { class: `chip${r.read ? " read" : ""}`, href: `#/learn/${r.s.id}/${r.sec.id}`, title: r.read ? "Read" : "Not read yet" },
+          refs.length ? h("div", { class: "lr-cram-refs" }, refs.map((r) => h("a", { class: `chip${r.read ? " read" : ""}`, href: `/studio/learn/${r.s.id}/${r.sec.id}`, title: r.read ? "Read" : "Not read yet" },
             r.read ? icon("checkmark", { size: 11 }) : null, `S${r.s.n} · ${r.sec.title}`))) : null,
           acts.length ? h("div", { class: "lr-cram-acts" }, acts) : null));
     }));
@@ -92,7 +92,7 @@ export function labsPage(app, unitId) {
       h("p", { class: "lr-lead", text: `${total} original builds, each with a goal, starter code, build steps, tests you can check, a hidden solution and viva-style "why" questions. Each unit links back to the session that teaches it.` }),
       h("div", { class: "lr-units" }, LABS.map((u) => {
         const s = sessionById(u.session);
-        return h("a", { class: "lr-unit", href: `#/learn/labs/${u.id}` },
+        return h("a", { class: "lr-unit", href: `/studio/learn/labs/${u.id}` },
           h("div", { class: "lr-unit-top" }, s ? h("span", { class: "chip", text: `Session ${s.n}` }) : null, h("span", { class: "chip", text: `${u.projects.length} labs` }), h("div", { class: "grow" }),
             h("span", { class: "lr-muted", text: `${started(u)} started` })),
           h("h3", { text: u.title }),
@@ -105,17 +105,17 @@ export function labsPage(app, unitId) {
   const idx = LABS.indexOf(unit);
   const prev = LABS[idx - 1], next = LABS[idx + 1];
   page.append(
-    h("a", { class: "lr-backlink", href: "#/learn/labs" }, icon("chevron.left", { size: 13 }), "All units"),
+    h("a", { class: "lr-backlink", href: "/studio/learn/labs" }, icon("chevron.left", { size: 13 }), "All units"),
     h("div", { class: "lr-eyebrow", text: s ? `Lab unit · practises session ${s.n}` : "Lab unit" }),
     h("h1", { text: unit.title }),
     unit.intro ? h("p", { class: "lr-lead" }, rich(unit.intro)) : null,
-    s ? h("div", { class: "lr-callout tip" }, icon("graduationcap", { size: 16 }), h("div", {}, "Stuck? The theory is in ", h("a", { href: `#/learn/${s.id}`, text: `session ${s.n}: ${s.title}` }), ".")) : null,
-    h("nav", { class: "lr-chips lr-unit-jump" }, unit.projects.map((p) => h("a", { class: "chip", href: `#/learn/labs/${unit.id}`,
+    s ? h("div", { class: "lr-callout tip" }, icon("graduationcap", { size: 16 }), h("div", {}, "Stuck? The theory is in ", h("a", { href: `/studio/learn/${s.id}`, text: `session ${s.n}: ${s.title}` }), ".")) : null,
+    h("nav", { class: "lr-chips lr-unit-jump" }, unit.projects.map((p) => h("a", { class: "chip", href: `/studio/learn/labs/${unit.id}`,
       onclick: (e) => { e.preventDefault(); document.getElementById(`lr-p-${p.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, p.title))),
     ...unit.projects.map((p) => project(p, { ...unit, n: s?.n ?? 0 })),
     h("footer", { class: "lr-foot" },
-      prev ? h("a", { class: "btn", href: `#/learn/labs/${prev.id}` }, icon("chevron.left"), prev.title) : h("span"),
-      next ? h("a", { class: "btn btn-primary", href: `#/learn/labs/${next.id}` }, next.title, icon("chevron.right")) : h("a", { class: "btn btn-primary", href: "#/learn/cram" }, "Exam plan", icon("chevron.right"))));
+      prev ? h("a", { class: "btn", href: `/studio/learn/labs/${prev.id}` }, icon("chevron.left"), prev.title) : h("span"),
+      next ? h("a", { class: "btn btn-primary", href: `/studio/learn/labs/${next.id}` }, next.title, icon("chevron.right")) : h("a", { class: "btn btn-primary", href: "/studio/learn/cram" }, "Exam plan", icon("chevron.right"))));
 }
 
 
@@ -251,7 +251,7 @@ export function practicalPage(app, onCleanup) {
       h("section", { class: "lr-sec" }, h("h2", { class: "lr-h2", text: "Compare with the model solution" }), solBtn, solution),
       scoreEl,
       h("div", { class: "lr-quiz-foot" },
-        h("a", { class: "btn", href: `#/learn/labs/${u.id}` }, icon("hammer"), "Open this lab"), h("div", { class: "grow" }),
+        h("a", { class: "btn", href: `/studio/learn/labs/${u.id}` }, icon("hammer"), "Open this lab"), h("div", { class: "grow" }),
         h("button", { class: "btn btn-primary", onclick: () => {
           (P.practicals ??= []).push({ id: p.id, title: p.title, score: score(), total, ms, at: Date.now() });
           save(); toast("Attempt saved"); setup();

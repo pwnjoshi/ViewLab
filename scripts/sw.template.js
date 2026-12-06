@@ -23,7 +23,9 @@ self.addEventListener("fetch", (event) => {
   if (req.mode === "navigate") {
     // Page loads: network first so a new deploy shows up, cached page when offline.
     // Clean URLs: /studio is studio.html in the cache.
-    let page = new URL(req.url).pathname.split("/").pop() || "index";
+    const path = new URL(req.url).pathname;
+    // Every /studio/… route is the Studio page.
+    let page = /^\/studio(\/|$)/.test(path) ? "studio" : path.split("/").pop() || "index";
     if (!page.endsWith(".html")) page += ".html";
     event.respondWith(fetch(req).catch(() => caches.match(`./${page}`).then((hit) => hit ?? caches.match("./index.html"))));
     return;

@@ -8,23 +8,24 @@ import { exportProjectFile, exportSource, pickProjectFiles } from "./share.js";
 import { openEditor } from "./editor.js";
 import { createPlayground, listPlaygrounds, openPlayground } from "./playground.js";
 import { openLearn } from "./learn.js";
+import { go, interceptLinks } from "./nav.js";
 
 applyTheme();
 // Offline support in deployed builds (the dev server sets __WEBUI_DEV__ and uses live reload instead).
-if ("serviceWorker" in navigator && !window.__WEBUI_DEV__) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && !window.__WEBUI_DEV__) navigator.serviceWorker.register("/sw.js").catch(() => {});
 const app = document.getElementById("app");
 let teardown = null;
 
 function route() {
   teardown?.();
   teardown = null;
-  const hash = location.hash.replace(/^#\/?/, "");
+  const hash = location.pathname.replace(/^\/studio\/?/, "").replace(/\/$/, "");
   const [view, id, action] = hash.split("/");
   if (view === "demo" && TEMPLATES[id]) {
     // A shareable "try it" link: makes a new project from the template and opens it.
     const p = makeProject({ name: TEMPLATES[id].name, template: id });
     saveProject(p);
-    history.replaceState(null, "", `#/p/${p.id}${action === "run" ? "/run" : ""}`);
+    history.replaceState(null, "", `/studio/p/${p.id}${action === "run" ? "/run" : ""}`);
     return route();
   }
   if (view === "learn") {
@@ -35,7 +36,7 @@ function route() {
     // #/playground opens the most recent playground (or makes one); #/playground/new makes a new one
     if (!id || id === "new") {
       const pg = id !== "new" && listPlaygrounds()[0] || createPlayground();
-      history.replaceState(null, "", `#/playground/${pg.id}`);
+      history.replaceState(null, "", `/studio/playground/${pg.id}`);
       return route();
     }
     teardown = openPlayground(app, id);
@@ -43,9 +44,9 @@ function route() {
   }
   if (view === "p" && id) {
     const p = loadProject(id);
-    if (!p) { toast("That project no longer exists"); location.hash = "#/"; return; }
+    if (!p) { toast("That project no longer exists"); go("/studio"); return; }
     teardown = openEditor(app, p, { autorun: action === "run" });
-    if (action === "run") history.replaceState(null, "", `#/p/${p.id}`);
+    if (action === "run") history.replaceState(null, "", `/studio/p/${p.id}`);
     document.title = `${p.name} · ViewLab`;
     return;
   }
@@ -53,7 +54,10 @@ function route() {
   dashboard();
   if (view === "new") newProjectWizard();
 }
-addEventListener("hashchange", route);
+// Old #/… links (bookmarks from before clean paths) become /studio/….
+if (location.hash.startsWith("#/")) history.replaceState(null, "", "/studio/" + location.hash.slice(2).replace(/^\/+/, ""));
+addEventListener("popstate", route);
+interceptLinks();
 route();
 
 // ---------------- dashboard ----------------
@@ -74,8 +78,8 @@ function dashboard() {
     themeBtn,
     installButton(),
     fullscreenButton(),
-    h("a", { class: "btn", href: "#/learn", title: "Learn Swift and SwiftUI: lessons, quizzes, viva and a mock exam" }, icon("graduationcap"), h("span", { class: "hide-sm", text: "Learn" })),
-    h("a", { class: "btn", href: "#/playground", title: "Swift Playground: run plain Swift and see results per line" }, icon("swift"), h("span", { class: "hide-sm", text: "Playground" })),
+    h("a", { class: "btn", href: "/studio/learn", title: "Learn Swift and SwiftUI: lessons, quizzes, viva and a mock exam" }, icon("graduationcap"), h("span", { class: "hide-sm", text: "Learn" })),
+    h("a", { class: "btn", href: "/studio/playground", title: "Swift Playground: run plain Swift and see results per line" }, icon("swift"), h("span", { class: "hide-sm", text: "Playground" })),
     h("button", { class: "btn", onclick: importFiles }, icon("square.and.arrow.down"), h("span", { class: "hide-sm", text: "Import" })),
     h("button", { class: "btn btn-primary", onclick: () => newProjectWizard() }, icon("plus"), h("span", { class: "hide-sm", text: "New Project" })));
 
@@ -119,7 +123,7 @@ function dashboard() {
       onclick: (e) => {
         e.stopPropagation();
         menu(more, [
-          { label: "Open", icon: "folder", onClick: () => (location.hash = `#/p/${p.id}`) },
+          { label: "Open", icon: "folder", onClick: () => (go(`/studio/p/${p.id}`)) },
           { label: "Rename", icon: "pencil", onClick: () => rename(p) },
           { label: "Duplicate", icon: "doc.on.doc", onClick: () => { duplicateProject(p); draw(); toast("Duplicated"); } },
           "-",
@@ -134,8 +138,8 @@ function dashboard() {
         ]);
       } }, icon("ellipsis"));
     return h("article", { class: "card glass", tabindex: 0, role: "link", "aria-label": `Open ${p.name}`,
-      onclick: () => (location.hash = `#/p/${p.id}`),
-      onkeydown: (e) => { if (e.key === "Enter") location.hash = `#/p/${p.id}`; } },
+      onclick: () => (go(`/studio/p/${p.id}`)),
+      onkeydown: (e) => { if (e.key === "Enter") go(`/studio/p/${p.id}`); } },
       h("div", { class: "top" }, appIcon(p, 56), more),
       h("div", {}, h("h3", { text: p.name }), h("div", { class: "meta", text: p.bundleId })),
       h("div", { class: "chips" },
@@ -166,7 +170,7 @@ function dashboard() {
     for (const p of projects) saveProject(p);
     if (projects.length) {
       toast(`Imported ${projects.length} project${projects.length === 1 ? "" : "s"}`);
-      if (projects.length === 1) location.hash = `#/p/${projects[0].id}`; else draw();
+      if (projects.length === 1) go(`/studio/p/${projects[0].id}`); else draw();
     }
   }
 
@@ -252,7 +256,7 @@ function newProjectWizard() {
       p.device = state.device; p.appearance = state.appearance;
       saveProject(p);
       close();
-      location.hash = `#/p/${p.id}`;
+      go(`/studio/p/${p.id}`);
     }
 
     drawStep();
@@ -260,6 +264,6 @@ function newProjectWizard() {
     return root;
   }, { cls: "wizard", label: "New project", onClose: () => {
     preview?.destroy();
-    if (location.hash === "#/new") history.replaceState(null, "", "#/");
+    if (location.pathname === "/studio/new") history.replaceState(null, "", "/studio");
   } });
 }

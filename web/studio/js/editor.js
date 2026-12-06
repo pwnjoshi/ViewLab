@@ -76,7 +76,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   const stopBtn = h("button", { class: "btn btn-icon btn-ghost", title: "Stop (Ctrl+.)", "aria-label": "Stop", disabled: true, onclick: () => stop() }, icon("stop.fill"));
   const activity = h("div", { class: "activity hide-md" });
   const bar = h("header", { class: "bar glass" },
-    h("a", { class: "btn btn-icon btn-ghost", href: "#/", title: "All projects", "aria-label": "All projects", onclick: () => hist.flush() }, icon("chevron.left")),
+    h("a", { class: "btn btn-icon btn-ghost", href: "/studio", title: "All projects", "aria-label": "All projects", onclick: () => hist.flush() }, icon("chevron.left")),
     navBtn,
     iconSlot, titleInput,
     h("div", { class: "sep hide-sm" }), runBtn, stopBtn, activity,

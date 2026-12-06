@@ -3,7 +3,7 @@ import { watchErrors } from "./helpers.js";
 
 test("a lesson renders and its first example runs", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/learn/s1");
+  await page.goto("/studio/learn/s1");
   const cell = page.locator(".lr-run").first();
   await cell.getByRole("button", { name: "Run" }).click();
   await expect(cell.locator(".lr-out")).toBeVisible({ timeout: 10_000 });
@@ -14,23 +14,23 @@ test("a lesson renders and its first example runs", async ({ page }) => {
 test("all sessions, the cram plan, labs, traps and viva pages render", async ({ page }) => {
   const errors = watchErrors(page);
   for (const id of ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]) {
-    await page.goto(`/studio#/learn/${id}`);
+    await page.goto(`/studio/learn/${id}`);
     await expect(page.locator(".lr-sec").first()).toBeVisible();
   }
-  await page.goto("/studio#/learn/cram");
+  await page.goto("/studio/learn/cram");
   await expect(page.locator(".lr-cram-step").first()).toBeVisible();
-  await page.goto("/studio#/learn/labs");
+  await page.goto("/studio/learn/labs");
   await expect(page.locator(".lr-unit")).toHaveCount(8);
   await page.locator(".lr-unit").first().click();
   await expect(page.locator(".lr-project").first()).toBeVisible();
-  await page.goto("/studio#/learn/traps");
-  await page.goto("/studio#/learn/viva");
+  await page.goto("/studio/learn/traps");
+  await page.goto("/studio/learn/viva");
   expect(errors).toEqual([]);
 });
 
 test("the mock exam starts, submits and scores", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/learn/exam");
+  await page.goto("/studio/learn/exam");
   await page.getByRole("button", { name: "Start exam" }).click();
   await expect(page.locator(".lr-q")).toHaveCount(30);
   page.once("dialog", (d) => d.accept());
@@ -41,7 +41,7 @@ test("the mock exam starts, submits and scores", async ({ page }) => {
 
 test("the practical exam draws a task, marks it and saves the attempt", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/learn/practical");
+  await page.goto("/studio/learn/practical");
   await page.getByRole("button", { name: "Draw a task" }).click();
   await expect(page.locator(".lr-clock")).toContainText("left");
   await expect(page.locator(".lr-slip li").first()).toBeVisible();
@@ -56,7 +56,7 @@ test("the practical exam draws a task, marks it and saves the attempt", async ({
 
 test("the live SwiftUI preview runs button actions and follows code edits", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/learn/s0/state");
+  await page.goto("/studio/learn/s0/state");
   const fig = page.locator(".lr-pv").filter({ hasText: "WaterCounter" });
   const phone = fig.locator(".lr-pv-phone");
   await expect(phone).toContainText("0 glasses today");
@@ -72,7 +72,7 @@ test("the live SwiftUI preview runs button actions and follows code edits", asyn
 
 test("the live preview pushes NavigationLinks and shows sheets and alerts", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/learn/s0/nav");
+  await page.goto("/studio/learn/s0/nav");
   const nav = page.locator(".lr-pv").filter({ hasText: "CitiesView" }).locator(".lr-pv-phone");
   await nav.getByRole("button", { name: "Delhi" }).click();
   await expect(nav).toContainText("Welcome to Delhi");
@@ -93,7 +93,7 @@ test("the live preview pushes NavigationLinks and shows sheets and alerts", asyn
 
 test("the live preview runs if, functions, @Binding and objects, and draws modifiers in order", async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto("/studio#/learn/s0/layout");
+  await page.goto("/studio/learn/s0/layout");
   const order = page.locator(".lr-pv").filter({ hasText: "OrderDemo" }).locator(".sui-app");
   const bgs = await order.evaluate((app) => [...app.querySelectorAll("*")].map((e) => getComputedStyle(e).backgroundColor).filter((c) => c === "rgb(255, 204, 0)").length);
   expect(bgs).toBe(2);
