@@ -25,12 +25,6 @@
 
 # The address Google should index is the custom domain: the Netlify subdomains send visitors there (path kept).
 [[redirects]]
-  from = "https://viewlab.netlify.app/*"
-  to = "https://viewlab.pawanjoshi.dev/:splat"
-  status = 301
-  force = true
-
-[[redirects]]
   from = "https://iosviewlab.netlify.app/*"
   to = "https://viewlab.pawanjoshi.dev/:splat"
   status = 301
