@@ -75,8 +75,23 @@ export function generate(project) {
   for (const s of project.screens) files[`${app}/Views/${names.get(s.id)}.swift`] = s.source ?? screenFile(project, s, names);
   files[`${app}/Views/Components.swift`] = own["@components"] ?? componentsFile(project);
   for (const [k, v] of Object.entries(own)) if (!k.startsWith("@") && !files[`${app}/${k}`]) files[`${app}/${k}`] = v;
+  Object.assign(files, assetCatalog(project, app));
   files["README.md"] = readme(project, app);
   return files;
+}
+
+/** Assets.xcassets: AccentColor (the project's accent) and an AppIcon slot, as Xcode lays them out. */
+function assetCatalog(project, app) {
+  const hex = /^#[0-9a-f]{6}$/i.test(project.accent ?? "") ? project.accent : "#0a84ff";
+  const c = (i) => (parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255).toFixed(3);
+  const info = { author: "xcode", version: 1 };
+  const json = (o) => JSON.stringify(o, null, 2) + "\n";
+  const dir = `${app}/Assets.xcassets`;
+  return {
+    [`${dir}/Contents.json`]: json({ info }),
+    [`${dir}/AccentColor.colorset/Contents.json`]: json({ colors: [{ color: { "color-space": "srgb", components: { red: c(0), green: c(1), blue: c(2), alpha: "1.000" } }, idiom: "universal" }], info }),
+    [`${dir}/AppIcon.appiconset/Contents.json`]: json({ images: [{ idiom: "universal", platform: "ios", size: "1024x1024" }], info }),
+  };
 }
 
 function header(name, imports = []) {

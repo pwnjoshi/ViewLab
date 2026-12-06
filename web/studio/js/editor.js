@@ -6,6 +6,8 @@ import { History } from "./store.js";
 import { Preview, PreviewGroup } from "./render.js";
 import { generate, typeNames } from "./codegen.js";
 import { componentInspector, screenInspector, appInspector } from "./inspector.js";
+import { symbolPickerButton } from "./ui.js";
+import { bracketPairs } from "./codeeditor.js";
 import { appIcon, confirmSheet, fullscreenButton, menu, sheet, getTheme, setTheme, themeIcon, toast } from "./ui.js";
 import { exportProjectFile, exportSource, runOnPhone, shareLink, syncLive } from "./share.js";
 import { zip, download } from "./zip.js";
@@ -31,6 +33,9 @@ export function openEditor(app, project, { autorun = false } = {}) {
   st.navFilter ??= "";
   st.findQuery ??= "";
   st.tabs ??= [];
+  st.log ??= [];
+  st.consoleTab ??= "console";
+  st.issuesOpen ??= true;
   /** @type {((line: number) => void) | null} */
   var jumpUpdate = null;
   const screen = () => screenById(P(), st.screenId) ?? P().screens[0];
@@ -369,6 +374,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   }
 
   function buildCodeView() {
+    if (st.codeFile === "@assets" || st.codeFile?.startsWith("@diff:")) return buildSpecialView();
     const files = generate(P());
     const names = Object.keys(files).filter((f) => f.endsWith(".swift"));
     const mine = fileKeyFor(st.screenId);
@@ -461,6 +467,10 @@ export function openEditor(app, project, { autorun = false } = {}) {
     if (st.selected) markSelected();
   }
 
+  // Ctrl/⌘+B: Build, like Xcode
+  const onBuildKey = (e) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "b" && st.view === "code" && code) { e.preventDefault(); buildProject(); } };
+  document.addEventListener("keydown", onBuildKey);
+
   function drawModeSeg() {
     modeSeg.replaceChildren(...[["select", "Select"], ["interact", "Interact"]].map(([k, l]) =>
       h("button", { "aria-pressed": String(st.mode === k), title: k === "select" ? "Click views to find them in the code" : "Use the app: tap links, toggles and tabs",
@@ -530,10 +540,11 @@ export function openEditor(app, project, { autorun = false } = {}) {
 
   function drawFileNav() {
     if (!code) return;
-    const tabs = h("div", { class: "nav-tabs", role: "tablist", "aria-label": "Navigators" }, [["project", "folder", "Project"], ["find", "magnifyingglass", "Find"], ["issues", "exclamationmark.triangle", "Issues"]].map(([k, ic, l]) =>
+    const tabs = h("div", { class: "nav-tabs", role: "tablist", "aria-label": "Navigators" }, [["project", "folder", "Project"], ["vcs", "clock", "Source Control"], ["find", "magnifyingglass", "Find"], ["issues", "exclamationmark.triangle", "Issues"]].map(([k, ic, l]) =>
       h("button", { role: "tab", "aria-selected": String(st.navTab === k), title: `${l} navigator`, "aria-label": `${l} navigator`, onclick: () => { st.navTab = k; drawFileNav(); } }, icon(ic))));
     if (st.navTab === "find") return drawFind(tabs);
     if (st.navTab === "issues") return drawIssueNav(tabs);
+    if (st.navTab === "vcs") return drawVcs(tabs);
     drawProject(tabs);
   }
   function drawFind(tabs) {
@@ -545,6 +556,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
       const files = generate(P()); let total = 0;
       const lc = q.toLowerCase(), out = [];
       for (const [f, text] of Object.entries(files)) {
+        if (f.includes(".xcassets/")) continue;
         const hits = [];
         text.split("\n").forEach((line, i) => { if (line.toLowerCase().includes(lc) && hits.length < 50) hits.push([i + 1, line]); });
         if (!hits.length) continue;
@@ -576,7 +588,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     code.nav.replaceChildren(tabs, out.length ? h("div", { class: "find-results" }, ...out) : h("p", { class: "nav-empty" }, icon("checkmark.circle"), " No issues"));
   }
   function drawProject(tabs) {
-    const all = Object.keys(generate(P()));
+    const all = Object.keys(generate(P())).filter((f) => !f.includes(".xcassets/"));
     const a = appDir();
     const fileRow = (f, depth) => {
       const s = screenOfFile(f), k = s ? null : ownKey(f);
@@ -621,6 +633,8 @@ export function openEditor(app, project, { autorun = false } = {}) {
       ? all.filter((f) => f.split("/").pop().toLowerCase().includes(q)).map((f) => fileRow(f, 0))
       : [...folder(a, a, 0, [
         ...top.map((f) => fileRow(`${a}/${f}`, 1)),
+        h("button", { class: "code-file", "aria-pressed": String(code.file === "@assets"), style: { paddingLeft: "23px" }, title: "Assets.xcassets: accent colour and app icon",
+          onclick: () => { st.codeFile = "@assets"; buildCodeView(); } }, icon("photo"), h("span", { text: "Assets.xcassets" })),
         ...dirs.flatMap((d) => folder(`${a}/${d}`, d, 1, dirKids(d))),
       ]), ...all.filter((f) => !f.startsWith(a + "/")).map((f) => fileRow(f, 0))];
     code.nav.replaceChildren(tabs, head, h("div", { class: "nav-tree" }, ...tree), filterBox);
@@ -701,20 +715,169 @@ export function openEditor(app, project, { autorun = false } = {}) {
     drawFileNav();
   }
 
+  // ---------- debug area: Console (build log) + Issues ----------
+  function logLine(kind, text) {
+    st.log.push({ t: new Date(), kind, text });
+    if (st.log.length > 300) st.log.splice(0, st.log.length - 300);
+  }
+  /** Checks every Swift file (screens with the SwiftUI parser, other files for balanced brackets) and logs it. */
+  function buildProject() {
+    const t0 = performance.now(), files = generate(P()), a = appDir();
+    const swift = Object.keys(files).filter((f) => f.endsWith(".swift"));
+    logLine("info", `Build ${P().name}: ${swift.length} Swift files`);
+    let errors = 0, warnings = 0;
+    for (const f of swift) {
+      const s = screenOfFile(f), name = f.split("/").pop();
+      let diags = [];
+      if (s) diags = parseScreen(files[f], { screen: s, project: P() }).diags.filter((d) => d.severity !== "info");
+      else {
+        const text = files[f], pairs = bracketPairs(text);
+        const stray = [...text.matchAll(/[{}()[\]]/g)].find((m) => !pairs.has(m.index) && !inStringOrComment(text, m.index));
+        if (stray) diags = [{ severity: "error", line: text.slice(0, stray.index).split("\n").length, message: `Unmatched '${stray[0]}'` }];
+      }
+      for (const d of diags) {
+        d.severity === "error" ? errors++ : warnings++;
+        logLine(d.severity, `${name}:${d.line}: ${d.severity}: ${d.message}`);
+      }
+      if (!diags.length) logLine("ok", `Compiling ${name}`);
+    }
+    const ms = Math.max(1, Math.round(performance.now() - t0));
+    logLine(errors ? "error" : "done", errors ? `Build failed: ${errors} error${errors > 1 ? "s" : ""}${warnings ? `, ${warnings} warning${warnings > 1 ? "s" : ""}` : ""} (${ms} ms)` : `Build succeeded${warnings ? ` with ${warnings} warning${warnings > 1 ? "s" : ""}` : ""} (${ms} ms)`);
+    st.consoleTab = "console"; st.issuesOpen = true;
+    drawIssues(code?.diags ?? []);
+  }
+  function inStringOrComment(text, i) {
+    const line = text.slice(text.lastIndexOf("\n", i - 1) + 1, i);
+    return /\/\//.test(line) || ((line.match(/"/g)?.length ?? 0) % 2 === 1);
+  }
   function drawIssues(diags) {
+    if (!code) return;
     const errs = diags.filter((d) => d.severity === "error").length, warns = diags.filter((d) => d.severity === "warning").length, infos = diags.length - errs - warns;
-    st.issuesOpen ??= true;
-    const head = h("button", { class: "code-issues-head", "aria-expanded": String(st.issuesOpen), onclick: () => { st.issuesOpen = !st.issuesOpen; drawIssues(code.diags); } },
+    const open = st.issuesOpen;
+    const seg = h("div", { class: "segmented dbg-seg", role: "group", "aria-label": "Debug area" }, [["console", "Console"], ["issues", `Issues${diags.length ? ` (${diags.length})` : ""}`]].map(([k, l]) =>
+      h("button", { "aria-pressed": String(st.consoleTab === k), text: l, onclick: (e) => { e.stopPropagation(); st.consoleTab = k; st.issuesOpen = true; drawIssues(code.diags); } })));
+    const head = h("div", { class: "code-issues-head" },
+      h("button", { class: "dbg-toggle", "aria-expanded": String(open), title: open ? "Hide the debug area" : "Show the debug area", onclick: () => { st.issuesOpen = !st.issuesOpen; drawIssues(code.diags); } },
+        icon(open ? "chevron.down" : "chevron.right")),
       icon(errs ? "xmark.octagon" : warns ? "exclamationmark.triangle" : infos ? "info.circle" : "checkmark.circle"),
-      h("span", { text: !diags.length ? "No issues" : [errs && `${errs} error${errs > 1 ? "s" : ""}`, warns && `${warns} warning${warns > 1 ? "s" : ""}`, infos && `${infos} note${infos > 1 ? "s" : ""}`].filter(Boolean).join(", ") }),
-      h("span", { class: "grow" }),
-      diags.length ? icon(st.issuesOpen ? "chevron.down" : "chevron.right") : null);
-    code.issues.className = `code-issues${errs ? " has-errors" : warns ? " has-warnings" : ""}`;
-    const list = st.issuesOpen && diags.length ? h("ul", { class: "code-issue-list" }, ...[...diags].sort((a, b) => a.line - b.line || a.col - b.col).map((d) =>
+      h("span", { class: "dbg-sum", text: !diags.length ? "No issues" : [errs && `${errs} error${errs > 1 ? "s" : ""}`, warns && `${warns} warning${warns > 1 ? "s" : ""}`, infos && `${infos} note${infos > 1 ? "s" : ""}`].filter(Boolean).join(", ") }),
+      h("span", { class: "grow" }), seg,
+      h("button", { class: "btn btn-sm btn-ghost", title: "Build: check every file (Ctrl+B)", onclick: buildProject }, icon("hammer"), h("span", { class: "hide-sm", text: "Build" })),
+      h("button", { class: "btn btn-icon btn-sm btn-ghost", title: "Clear the console", "aria-label": "Clear the console", onclick: () => { st.log = []; drawIssues(code.diags); } }, icon("trash")));
+    code.issues.className = `code-issues${errs ? " has-errors" : warns ? " has-warnings" : ""}${open ? " open" : ""}`;
+    let body = null;
+    if (open && st.consoleTab === "issues") body = diags.length ? h("ul", { class: "code-issue-list" }, ...[...diags].sort((a, b) => a.line - b.line || a.col - b.col).map((d) =>
       h("li", {}, h("button", { class: d.severity, onclick: () => code.ed.goTo(d.line, d.col) },
         icon(d.severity === "error" ? "xmark.octagon" : d.severity === "info" ? "info.circle" : "exclamationmark.triangle"),
-        h("span", { class: "msg", text: d.message }), h("span", { class: "where", text: `Line ${d.line}` }))))) : null;
-    code.issues.replaceChildren(...[head, list].filter(Boolean));
+        h("span", { class: "msg", text: d.message }), h("span", { class: "where", text: `Line ${d.line}` }))))) : h("p", { class: "dbg-empty", text: "No issues in this file." });
+    else if (open) {
+      const fmt = (t) => t.toTimeString().slice(0, 8);
+      body = h("div", { class: "dbg-log", role: "log", "aria-label": "Console" }, ...(st.log.length ? st.log.map((l) =>
+        h("div", { class: `dbg-line ${l.kind}` }, h("span", { class: "dbg-t", text: fmt(l.t) }), h("span", { text: l.text })))
+        : [h("p", { class: "dbg-empty", text: "Build output appears here. Press Build (Ctrl+B) to check every file in the project." })]));
+      requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+    }
+    code.issues.replaceChildren(...[head, body].filter(Boolean));
+  }
+
+  // ---------- Assets.xcassets and diffs: views in place of the code editor ----------
+  function buildSpecialView() {
+    code?.ed.destroy();
+    const nav = h("nav", { class: "code-files", "aria-label": "Files" });
+    const issues = h("div", { class: "code-issues" });
+    const isAssets = st.codeFile === "@assets";
+    const main = h("div", { class: "special-view" });
+    const crumb = h("nav", { class: "jumpbar glass", "aria-label": "Jump bar" }, h("span", { class: "jb-seg" }, icon("folder"), h("span", { text: appDir() })),
+      h("span", { class: "jb-sep" }, icon("chevron.right")), h("span", { class: "jb-seg" }, icon(isAssets ? "photo" : "clock"), h("span", { text: isAssets ? "Assets.xcassets" : `${st.codeFile.slice(6).split("/").pop()} (changes)` })));
+    canvas.replaceChildren(h("div", { class: "canvas-tools code-tools" }, crumb), h("div", { class: "code-ide no-canvas" }, nav, h("div", { class: "code-editor-col" }, main), null));
+    const fakeEd = { value: "", goTo() {}, destroy() {}, setDiagnostics() {}, setValue() {}, markLines() {} };
+    code = { ed: fakeEd, file: st.codeFile, fileScreen: null, key: null, nav, issues, paused: h("div"), canvasCol: null, drawBar() {}, timer: 0, curTimer: 0, lineMap: [], diags: [], status() {} };
+    drawFileNav();
+    if (isAssets) drawAssets(main); else drawDiff(main, st.codeFile.slice(6));
+  }
+  function drawAssets(main) {
+    st.asset ??= "AccentColor";
+    const p = P();
+    const list = h("div", { class: "asset-list" }, [["AccentColor", "paintpalette"], ["AppIcon", "app"]].map(([n, ic]) =>
+      h("button", { "aria-pressed": String(st.asset === n), onclick: () => { st.asset = n; drawAssets(main); } }, icon(ic), h("span", { text: n }))));
+    let detail;
+    if (st.asset === "AccentColor") {
+      const color = h("input", { type: "color", value: p.accent, "aria-label": "Accent colour" });
+      color.addEventListener("change", () => { edit((proj) => { proj.accent = color.value; proj.icon.color = color.value; }, "app.accent", { rerender: true }); drawAssets(main); });
+      detail = h("div", { class: "asset-detail" }, h("h3", { text: "AccentColor" }), h("p", { class: "sub", text: "Color Set · Universal. Used by .tint and .accentColor across the app." }),
+        h("div", { class: "swatch-big", style: { background: p.accent } }),
+        h("label", { class: "asset-row" }, h("span", { text: "Any Appearance" }), color, h("code", { text: p.accent.toUpperCase() })));
+    } else {
+      const bg = h("input", { type: "color", value: p.icon.color, "aria-label": "Icon background" });
+      bg.addEventListener("change", () => { edit((proj) => { proj.icon.color = bg.value; }, "app.icon", { rerender: true }); drawAssets(main); });
+      detail = h("div", { class: "asset-detail" }, h("h3", { text: "AppIcon" }), h("p", { class: "sub", text: "App Icon · iOS · single size (1024 pt). Xcode makes the smaller sizes from it." }),
+        h("div", { class: "icon-sizes" }, ...[[120, "1024 pt"], [76, "Home Screen"], [44, "Spotlight"], [30, "Settings"]].map(([s, l]) =>
+          h("figure", {}, appIcon(P(), Number(s)), h("figcaption", { text: l })))),
+        h("label", { class: "asset-row" }, h("span", { text: "Symbol" }), symbolPickerButton(p.icon.symbol, (v) => { edit((proj) => { proj.icon.symbol = v; }, "app.icon", { rerender: true }); drawAssets(main); })),
+        h("label", { class: "asset-row" }, h("span", { text: "Background" }), bg));
+    }
+    main.replaceChildren(h("div", { class: "assets" }, list, detail));
+  }
+
+  // ---------- Source Control: commits kept in this browser, changes and diffs ----------
+  const vcsKey = () => `webui.vcs.${P().id}`;
+  function commits() { try { return JSON.parse(localStorage.getItem(vcsKey()) ?? "[]"); } catch { return []; } }
+  function saveCommits(list) {
+    try { localStorage.setItem(vcsKey(), JSON.stringify(list.slice(-25))); return true; }
+    catch { toast("Not enough browser storage for another commit: delete older projects or export this one"); return false; }
+  }
+  function changes() {
+    const now = generate(P()), last = commits().at(-1)?.files ?? {};
+    const out = [];
+    for (const f of Object.keys(now)) if (last[f] == null) out.push([f, "A"]); else if (last[f] !== now[f]) out.push([f, "M"]);
+    for (const f of Object.keys(last)) if (now[f] == null) out.push([f, "D"]);
+    return out.filter(([f]) => !f.includes(".xcassets/")).sort((x, y) => x[0].localeCompare(y[0]));
+  }
+  function drawVcs(tabs) {
+    const list = commits(), ch = changes();
+    const msg = h("textarea", { class: "nav-search vcs-msg", rows: 2, placeholder: "Commit message", "aria-label": "Commit message" });
+    const commitBtn = h("button", { class: "btn btn-primary btn-sm", disabled: !ch.length, onclick: () => {
+      const text = msg.value.trim() || `Update ${ch.length} file${ch.length > 1 ? "s" : ""}`;
+      if (saveCommits([...list, { id: uid("c"), msg: text, time: Date.now(), files: generate(P()), project: clone(P()) }])) {
+        toast(`Committed: ${text}`); logLine("ok", `Committed "${text}" (${ch.length} file${ch.length > 1 ? "s" : ""})`); drawFileNav();
+      }
+    } }, icon("checkmark"), h("span", { text: "Commit" }));
+    code.nav.replaceChildren(tabs,
+      h("div", { class: "code-nav-head" }, h("span", { text: `Changes (${ch.length})` })),
+      msg, commitBtn,
+      h("div", { class: "find-results" },
+        ...(ch.length ? ch.map(([f, k]) => h("button", { class: "code-file vcs-change", title: f, onclick: () => { st.codeFile = "@diff:" + f; buildCodeView(); } },
+          icon("swift"), h("span", { text: f.split("/").pop() }), h("span", { class: `vcs-badge ${k}`, text: k })))
+          : [h("p", { class: "nav-empty", text: list.length ? "No changes since the last commit." : "No commits yet." })]),
+        h("div", { class: "code-nav-head" }, h("span", { text: "History" })),
+        ...(list.length ? [...list].reverse().map((c, i) => h("div", { class: "vcs-commit" },
+          h("div", {}, h("b", { text: c.msg }), h("span", { class: "muted", text: timeAgoSafe(c.time) + (i === 0 ? " · latest" : "") })),
+          h("button", { class: "btn btn-sm btn-ghost", title: "Restore the project to this commit (you can undo)", onclick: async () => {
+            if (!(await confirmSheet({ title: "Restore this commit?", message: `The project goes back to "${c.msg}". You can undo this.`, confirm: "Restore", danger: false }))) return;
+            hist.commit((p) => { const id = p.id; for (const k of Object.keys(p)) delete p[k]; Object.assign(p, clone(c.project), { id }); }, "restore");
+            afterHistory(); toast("Restored");
+          } }, icon("arrow.uturn.backward"))))
+          : [h("p", { class: "nav-empty", text: "Commits are saved in this browser, per project." })])));
+  }
+  function timeAgoSafe(t) { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(t).toLocaleDateString(); }
+  /** Line diff (longest common subsequence), shown like Xcode's comparison: removed in red, added in green. */
+  function drawDiff(main, f) {
+    const a = (commits().at(-1)?.files?.[f] ?? "").split("\n"), b = (generate(P())[f] ?? "").split("\n");
+    if (a.length * b.length > 4_000_000) { main.replaceChildren(h("p", { class: "dbg-empty", text: "This file is too large to compare here." })); return; }
+    const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const rows = []; let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[i] === b[j]) { rows.push([" ", i + 1, j + 1, a[i]]); i++; j++; }
+      else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { rows.push(["+", "", j + 1, b[j]]); j++; }
+      else { rows.push(["-", i + 1, "", a[i]]); i++; }
+    }
+    const added = rows.filter((r) => r[0] === "+").length, removed = rows.filter((r) => r[0] === "-").length;
+    main.replaceChildren(h("div", { class: "diff" },
+      h("div", { class: "diff-head" }, h("b", { text: f.split("/").pop() }), h("span", { class: "add", text: `+${added}` }), h("span", { class: "del", text: `−${removed}` }),
+        h("span", { class: "grow" }), h("button", { class: "btn btn-sm", onclick: () => { st.codeFile = f; const s = screenOfFile(f); s ? openScreen(s.id) : buildCodeView(); } }, icon("pencil"), h("span", { text: "Open file" }))),
+      h("pre", { class: "diff-body" }, ...rows.map(([k, x, y, t]) => h("div", { class: `diff-row ${k === "+" ? "add" : k === "-" ? "del" : ""}` },
+        h("span", { class: "diff-ln", text: String(x) }), h("span", { class: "diff-ln", text: String(y) }), h("span", { class: "diff-k", text: k }), h("span", { text: t }))))));
   }
 
   /** Cursor moved in the editor → select the innermost view on that line (Xcode-like). */

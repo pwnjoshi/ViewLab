@@ -4,6 +4,7 @@
 // No dependencies; all text goes into the DOM via textContent.
 import { h } from "./icons.js";
 
+const FOLD = " \u2026fold", FOLD_END = "\u2026 "; // placeholder for a folded block: "{ …fold3… }"
 const UNIT = "    "; // indent with 4 spaces, like Xcode and codegen.js
 const PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"' };
 const CLOSERS = new Set([")", "]", "}"]);
@@ -37,14 +38,73 @@ export class CodeEditor {
     this.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== this.ta) this.closeCompletions(); this.render(); }, 150));
     this.ta.addEventListener("focus", () => this.render());
     this.ta.addEventListener("scroll", () => { this.ta.scrollTop = 0; this.ta.scrollLeft = 0; }); // the outer scroller does the scrolling
+    // Code-folding ribbon: hovering the gutter highlights the block (Xcode's focus ribbon); clicking a
+    // line with an opening brace folds that block. Folded text is kept in this.folds and restored on unfold.
+    this.hoverLine = 0;
+    /** @type {Map<string, string>} */
+    this.folds = new Map();
+    this.foldSeq = 0;
+    this.gutter.addEventListener("mousemove", (e) => {
+      const line = Math.floor((e.clientY - this.gutter.getBoundingClientRect().top - 10) / this.lh) + 1;
+      if (line !== this.hoverLine) { this.hoverLine = line; this.render(); }
+    });
+    this.gutter.addEventListener("mouseleave", () => { this.hoverLine = 0; this.render(); });
+    this.gutter.addEventListener("click", (e) => {
+      const ln = /** @type {HTMLElement} */ (e.target)?.closest?.(".ce-fold");
+      if (ln) { e.preventDefault(); this.toggleFold(Number(ln.getAttribute("data-line"))); }
+    });
     this.ro = new ResizeObserver(() => this.#layout());
     this.ro.observe(this.scroller);
     requestAnimationFrame(() => { this.#measure(); this.render(); });
   }
 
-  get value() { return this.ta.value; }
+  /** The innermost {…} block spanning more than one line that contains `line`: [openLine, closeLine] or null. */
+  blockAt(line) {
+    const text = this.ta.value, pairs = bracketPairs(text);
+    const lineOf = (i) => text.slice(0, i).split("\n").length;
+    let best = null;
+    for (const [a, b] of pairs) {
+      if (a > b || text[a] !== "{") continue;
+      const la = lineOf(a), lb = lineOf(b);
+      if (lb > la && la <= line && line <= lb && (!best || lb - la < best[1] - best[0])) best = [la, lb];
+    }
+    return best;
+  }
+  /** Folds the block opened on `line` to "{ … }", or unfolds it. */
+  toggleFold(line) {
+    const v = this.ta.value, lines = v.split("\n");
+    const marker = lines[line - 1]?.indexOf(FOLD);
+    if (marker >= 0) {
+      const id = lines[line - 1].slice(marker + FOLD.length).match(/^(\d+)/)?.[1];
+      const body = this.folds?.get(id);
+      if (body == null) return;
+      const start = v.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0) + marker;
+      this.#replace(start, start + FOLD.length + id.length + FOLD_END.length, body, start);
+      this.folds.delete(id);
+      return;
+    }
+    const block = this.blockAt(line);
+    if (!block || block[0] !== line) return;
+    const pairs = bracketPairs(v);
+    const ls = v.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+    const open = v.indexOf("{", ls), close = pairs.get(open);
+    if (open < 0 || close == null) return;
+    this.folds ??= new Map();
+    const id = String((this.foldSeq = (this.foldSeq ?? 0) + 1));
+    this.folds.set(id, v.slice(open + 1, close));
+    this.#replace(open + 1, close, FOLD + id + FOLD_END, open);
+  }
+  /** The text with every fold expanded (what is saved and compiled). */
+  get value() { return this.#unfold(this.ta.value); }
+  #unfold(text) {
+    if (!this.folds?.size) return text;
+    let out = text, again = true;
+    while (again) { again = false; out = out.replace(new RegExp(FOLD.replace(/[.*+?^${}()|[\]\\]/g, "\\  get value() { return this.ta.value; }") + "(\\d+)" + FOLD_END.replace(/[.*+?^${}()|[\]\\]/g, "\\  get value() { return this.ta.value; }"), "g"), (m, id) => { again = true; return this.folds.get(id) ?? ""; }); }
+    return out;
+  }
   setValue(text) {
-    if (text === this.ta.value) return;
+    if (text === this.value) return;
+    this.folds?.clear();
     const { selectionStart: a, selectionEnd: b } = this.ta;
     const top = this.scroller.scrollTop;
     this.ta.value = text;
@@ -129,17 +189,24 @@ export class CodeEditor {
     }
     // gutter: line numbers + diagnostic icons
     const frag = document.createDocumentFragment();
+    const foldable = new Set();
+    const pairs = bracketPairs(text);
+    for (const [a, b] of pairs) if (a < b && text[a] === "{" && text.slice(a, b).includes("\n")) foldable.add(text.slice(0, a).split("\n").length);
+    const folded = new Set(); lines.forEach((l, i) => { if (l.includes(FOLD)) folded.add(i + 1); });
     lines.forEach((_, i) => {
       const n = i + 1;
       const ds = byLine.get(n);
       const sev = ds?.some((d) => d.severity === "error") ? "error" : ds?.some((d) => d.severity === "warning") ? "warning" : ds ? "info" : null;
       frag.append(h("div", { class: `ce-ln${n === cur ? " cur" : ""}${sev ? " " + sev : ""}`, title: ds ? ds.map((d) => d.message).join("\n") : null },
-        sev ? h("span", { class: "ce-dot", text: sev === "error" ? "!" : sev === "info" ? "i" : "▲" }) : null, String(n)));
+        sev ? h("span", { class: "ce-dot", text: sev === "error" ? "!" : sev === "info" ? "i" : "▲" }) : null, String(n),
+        folded.has(n) ? h("span", { class: "ce-fold folded", "data-line": String(n), title: "Unfold", text: "▸" })
+          : foldable.has(n) ? h("span", { class: "ce-fold", "data-line": String(n), title: "Fold", text: "▾" }) : null));
     });
     this.gutter.replaceChildren(frag);
     // decorations: current line, diagnostic tints, squiggles, inline messages
     const deco = document.createDocumentFragment();
     if (!this.ta.readOnly || document.activeElement === this.ta) deco.append(h("div", { class: "ce-curline", style: { top: (cur - 1) * this.lh + "px", height: this.lh + "px" } }));
+    if (this.hoverLine) { const b = this.blockAt(this.hoverLine); if (b) deco.append(h("div", { class: "ce-scope", style: { top: (b[0] - 1) * this.lh + "px", height: (b[1] - b[0] + 1) * this.lh + "px" } })); }
     if (this.mark) deco.append(h("div", { class: "ce-mark", style: { top: (this.mark[0] - 1) * this.lh + "px", height: (this.mark[1] - this.mark[0] + 1) * this.lh + "px" } }));
     for (const [n, ds] of byLine) {
       if (n > lines.length) continue;
@@ -327,7 +394,7 @@ export class CodeEditor {
   #onInput(e) {
     this.render();
     this.#ensureCaretVisible();
-    this.opts.onChange?.(this.ta.value);
+    this.opts.onChange?.(this.value);
     this.opts.onCursor?.(this.cursor().line, this.cursor().col);
     if (e?.inputType === "insertText" && /[A-Za-z0-9_.$]/.test(e.data ?? "")) this.openCompletions(false);
     else if (e?.inputType?.startsWith("delete") && this.popup) this.openCompletions(false);

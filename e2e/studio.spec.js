@@ -94,3 +94,37 @@ test("code IDE: tabs, jump bar symbols, find in project and the filter", async (
   await expect(nav.locator(".code-file")).toHaveCount(1);
   expect(errors).toEqual([]);
 });
+
+test("code IDE: build console, assets catalog, source control commit and diff, folding", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio/demo/settings");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  // Build logs to the console
+  await page.getByRole("button", { name: /^Build/ }).click();
+  await expect(page.getByRole("log", { name: "Console" })).toContainText(/Build succeeded|Build failed/);
+  // Assets
+  await page.locator(".code-files").getByRole("button", { name: "Assets.xcassets" }).click();
+  await expect(page.getByRole("heading", { name: "AccentColor" })).toBeVisible();
+  await page.getByRole("button", { name: "AppIcon" }).click();
+  await expect(page.getByRole("heading", { name: "AppIcon" })).toBeVisible();
+  // Source control: commit, change, diff
+  await page.getByRole("tab", { name: "Source Control navigator" }).click();
+  await page.getByRole("textbox", { name: "Commit message" }).fill("First version");
+  await page.getByRole("button", { name: "Commit" }).click();
+  await expect(page.getByText("No changes since the last commit.")).toBeVisible();
+  await page.getByRole("tab", { name: "Project navigator" }).click();
+  await page.locator(".code-files").getByRole("button", { name: "ContentView.swift" }).click();
+  const ta = page.locator(".ce-input").first();
+  await ta.click(); await ta.press("Control+End"); await ta.pressSequentially("\n// changed");
+  await page.getByRole("tab", { name: "Source Control navigator" }).click();
+  await page.locator(".vcs-change", { hasText: "ContentView.swift" }).click();
+  await expect(page.locator(".diff-row.add", { hasText: "// changed" })).toBeVisible();
+  // Folding: fold a block from the gutter, then unfold; the saved text is unchanged
+  await page.getByRole("button", { name: "Open file" }).click();
+  const before = await ta.inputValue();
+  await page.locator(".ce-fold:not(.folded)").first().click({ force: true });
+  await expect(page.locator(".ce-fold.folded")).toHaveCount(1);
+  await page.locator(".ce-fold.folded").first().click({ force: true });
+  await expect(ta).toHaveValue(before);
+  expect(errors).toEqual([]);
+});
