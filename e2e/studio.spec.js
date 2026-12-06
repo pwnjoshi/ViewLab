@@ -40,3 +40,31 @@ test("the Playground runs Swift", async ({ page }) => {
   await expect(page.locator(".pg-out")).toContainText("[1, 2, 3]", { timeout: 10_000 });
   expect(errors).toEqual([]);
 });
+
+test("code: App and ContentView are editable, new files can be added, and the export includes them", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio/demo/settings");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  const nav = page.locator(".code-files");
+  await nav.getByRole("button", { name: "ContentView.swift" }).click();
+  const ta = page.locator(".ce-input").first();
+  await expect(ta).not.toHaveAttribute("readonly", "");
+  await ta.click();
+  await ta.press("Control+End");
+  await ta.pressSequentially("\n// my note");
+  await expect(nav.locator(".code-file", { hasText: "ContentView.swift" }).locator(".code-edited")).toBeVisible();
+  // new model file
+  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("menuitem", { name: "Model (struct)" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Expense");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(nav.getByRole("button", { name: "Models" })).toBeVisible();
+  await expect(nav.locator(".code-file", { hasText: "Expense.swift" })).toHaveAttribute("aria-pressed", "true");
+  await expect(ta).toHaveValue(/struct Expense: Identifiable/);
+  // survives a reload
+  await page.reload();
+  await page.locator(".code-files").getByRole("button", { name: "ContentView.swift" }).click();
+  await expect(page.locator(".ce-input").first()).toHaveValue(/\/\/ my note/);
+  await expect(page.locator(".code-files .code-file", { hasText: "Expense.swift" })).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -1,11 +1,12 @@
 // The project editor: screens + outline + library | canvas / code | inspector.
 import { h, icon } from "./icons.js";
+import { isUserFileKey } from "./model.js";
 import { CATALOG, GROUPS, customViewName, versionLess, DEVICES, clone, findComponent, makeComponent, makeScreen, screenById, swiftTypeName, uid, walk } from "./model.js";
 import { History } from "./store.js";
 import { Preview, PreviewGroup } from "./render.js";
 import { generate, typeNames } from "./codegen.js";
 import { componentInspector, screenInspector, appInspector } from "./inspector.js";
-import { appIcon, confirmSheet, fullscreenButton, menu, getTheme, setTheme, themeIcon, toast } from "./ui.js";
+import { appIcon, confirmSheet, fullscreenButton, menu, sheet, getTheme, setTheme, themeIcon, toast } from "./ui.js";
 import { exportProjectFile, exportSource, runOnPhone, shareLink, syncLive } from "./share.js";
 import { zip, download } from "./zip.js";
 import { parseScreen, carryIds } from "./swiftparse.js";
@@ -285,12 +286,80 @@ export function openEditor(app, project, { autorun = false } = {}) {
   // ---------- code view: Xcode-style editor + live canvas ----------
   // Screen files are editable: every change is parsed (debounced) and, when it parses, becomes the
   // screen's design, so the canvas, outline and inspector follow the code. With errors the canvas keeps
-  // the last good preview ("Preview paused"). App, ContentView and Components are generated (read-only).
+  // the last good preview ("Preview paused"). App, ContentView and Components start generated; editing one
+  // keeps the hand-written version (project.files["@app"] …). The user can add their own files too.
   let code = null;
   const codeStage = h("div", { class: "canvas-stage code-stage" });
   st.showCanvas = localStorage.getItem("webui.studio.codeCanvas") !== "0";
   const fileKeyFor = (screenId) => `${swiftTypeName(P().name) || "MyApp"}/Views/${typeNames(P()).get(screenId)}.swift`;
   const screenOfFile = (f) => P().screens.find((s) => fileKeyFor(s.id) === f) ?? null;
+  const appDir = () => swiftTypeName(P().name) || "MyApp";
+  /** project.files key for a non-screen file path, or null (README). */
+  const ownKey = (f) => {
+    const a = appDir();
+    if (f === `${a}/${a}App.swift`) return "@app";
+    if (f === `${a}/ContentView.swift`) return "@content";
+    if (f === `${a}/Views/Components.swift`) return "@components";
+    return f.startsWith(a + "/") && f.endsWith(".swift") ? f.slice(a.length + 1) : null;
+  };
+  const isGenerated = (k) => k === "@app" || k === "@content" || k === "@components";
+
+  function saveOwnFile(key, text) {
+    hist.commit((p) => { p.files = { ...(p.files ?? {}), [key]: text }; }, "code");
+    undoBtn.disabled = !hist.canUndo; redoBtn.disabled = !hist.canRedo;
+    drawFileNav();
+    code?.status("saved");
+  }
+
+  /** Small sheet asking for a type name; resolves to it or null. */
+  function askName(title, placeholder) {
+    return new Promise((resolve) => {
+      let out = null;
+      sheet((close) => {
+        const input = h("input", { class: "field", value: placeholder, "aria-label": "Name", spellcheck: "false" });
+        const ok = () => { const v = swiftTypeName(input.value.trim()); if (!v) return; out = v; close(); };
+        input.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); });
+        requestAnimationFrame(() => input.select());
+        return h("div", {}, h("h2", { text: title }), h("p", { class: "sub", text: "A Swift type name, like ItemRow or Expense." }), input,
+          h("div", { class: "sheet-actions" }, h("button", { class: "btn", text: "Cancel", onclick: close }), h("button", { class: "btn btn-primary", text: "Create", onclick: ok })));
+      }, { label: title, onClose: () => resolve(out) });
+    });
+  }
+
+  const TEMPLATES_NEW = {
+    view: (n) => `import SwiftUI\n\nstruct ${n}: View {\n    var body: some View {\n        Text("Hello, World!")\n    }\n}\n\n#Preview {\n    ${n}()\n}\n`,
+    model: (n) => `import Foundation\n\nstruct ${n}: Identifiable, Hashable {\n    let id = UUID()\n    var name: String\n}\n`,
+    observable: (n) => `import Foundation\nimport Observation\n\n@Observable\nclass ${n} {\n    var items: [String] = []\n\n    func add(_ item: String) {\n        items.append(item)\n    }\n}\n`,
+    swift: (n) => `import Foundation\n\n`,
+    ext: (n) => `import SwiftUI\n\nextension Color {\n    static let brand = Color.accentColor\n}\n`,
+  };
+  async function newFile(kind) {
+    if (kind === "screen") { addScreen(); return; }
+    const folder = { view: "Views", model: "Models", observable: "ViewModels", swift: "Models", ext: "Extensions" }[kind];
+    const def = { view: "DetailView", model: "Item", observable: "ItemStore", swift: "Helpers", ext: "Color+Brand" }[kind];
+    let name = kind === "ext" ? def : await askName(`New ${{ view: "SwiftUI View", model: "Model", observable: "Observable class", swift: "Swift File" }[kind]}`, def);
+    if (!name) return;
+    let key = `${folder}/${name}.swift`;
+    for (let i = 2; generate(P())[`${appDir()}/${key}`]; i++) key = `${folder}/${name}${i}.swift`;
+    if (!isUserFileKey(key)) { toast("That name can't be used for a Swift file"); return; }
+    saveOwnFile(key, TEMPLATES_NEW[kind](name.replace(/\+.*/, "")));
+    st.codeFile = `${appDir()}/${key}`;
+    if (st.view !== "code") { preview?.destroy(); preview = null; st.view = "code"; drawCanvas(); } else buildCodeView();
+  }
+  async function renameFile(key) {
+    const old = key.split("/").pop().replace(/\.swift$/, "");
+    const name = await askName("Rename file", old);
+    if (!name || name === old) return;
+    const nk = key.replace(/[^/]+\.swift$/, `${name}.swift`);
+    if (P().files?.[nk]) { toast("A file with that name already exists"); return; }
+    hist.commit((p) => { const f = { ...p.files }; f[nk] = f[key]; delete f[key]; p.files = f; }, "rename");
+    st.codeFile = `${appDir()}/${nk}`; buildCodeView();
+  }
+  async function deleteFile(key) {
+    if (!(await confirmSheet({ title: `Delete ${key.split("/").pop()}?`, message: "The file is removed from the project. You can undo this." }))) return;
+    hist.commit((p) => { const f = { ...p.files }; delete f[key]; p.files = f; }, "delete");
+    st.codeFile = null; buildCodeView();
+  }
 
   function buildCodeView() {
     const files = generate(P());
@@ -299,12 +368,16 @@ export function openEditor(app, project, { autorun = false } = {}) {
     if (!files[st.codeFile] || (screenOfFile(st.codeFile) && st.codeFile !== mine)) st.codeFile = mine;
     const file = st.codeFile;
     const fileScreen = screenOfFile(file);
-    const readOnly = !fileScreen;
+    const key = fileScreen ? null : ownKey(file);
+    const readOnly = !fileScreen && !key;
     code?.ed.destroy();
 
     const ed = new CodeEditor({
       value: files[file], readOnly, label: `${file.split("/").pop()} source`,
-      onChange: (text) => { clearTimeout(code.timer); code.status("typing"); code.timer = setTimeout(() => codeChanged(text), 260); },
+      onChange: (text) => {
+        clearTimeout(code.timer); code.status("typing");
+        code.timer = setTimeout(() => (code.fileScreen ? codeChanged(text) : saveOwnFile(code.key, text)), 260);
+      },
       onCursor: (line) => { clearTimeout(code.curTimer); code.curTimer = setTimeout(() => cursorAt(line), 120); },
       completions: completionsFor,
     });
@@ -312,19 +385,30 @@ export function openEditor(app, project, { autorun = false } = {}) {
     const issues = h("div", { class: "code-issues" });
     const statusPill = h("div", { class: "code-status" });
     const paused = h("div", { class: "code-paused glass", hidden: true });
-    const note = readOnly ? h("div", { class: "code-note" }, icon("info.circle"),
-      h("span", { text: file.endsWith("Components.swift")
-        ? "Shared helper views used by your screens. Generated by the Studio; read-only."
-        : "Generated from your app settings (name, navigation, tabs, accent). Change them in the App inspector on the right; this file updates itself." })) : null;
+    const edited = key && P().files?.[key] != null;
+    const note = key && isGenerated(key) ? h("div", { class: "code-note" }, icon("info.circle"),
+      h("span", { text: edited
+        ? "Edited by you: this version is exported as it is, and the Studio no longer rewrites it from your app settings. The canvas still previews your screens."
+        : file.endsWith("Components.swift")
+          ? "Shared helper views used by your screens. Generated by the Studio; edit it and your version is kept."
+          : "Generated from your app settings (name, navigation, tabs, accent). Edit it and your version is kept and exported." }))
+      : key ? h("div", { class: "code-note" }, icon("info.circle"), h("span", { text: "Your own file: saved with the project and exported with the Xcode source. The canvas previews screens, not this file." }))
+      : readOnly ? h("div", { class: "code-note" }, icon("info.circle"), h("span", { text: "Project notes, generated for the exported Xcode project." })) : null;
     const canvasBtn = h("button", { class: "btn btn-sm glass", "aria-pressed": String(st.showCanvas), title: "Show or hide the live canvas",
       onclick: () => { st.showCanvas = !st.showCanvas; localStorage.setItem("webui.studio.codeCanvas", st.showCanvas ? "1" : "0"); buildCodeView(); } },
       icon("rectangle.righthalf.inset.filled"), h("span", { class: "hide-sm", text: "Canvas" }));
-    const resetBtn = fileScreen?.source != null ? h("button", { class: "btn btn-sm glass", title: "Throw away your code changes and regenerate this file from the design",
+    const regenOwn = edited && isGenerated(key) ? h("button", { class: "btn btn-sm glass", title: "Throw away your edits and let the Studio generate this file again",
+      onclick: async () => {
+        if (!(await confirmSheet({ title: "Regenerate this file?", message: "Your edits are replaced by the generated version. You can undo this.", confirm: "Regenerate", danger: false }))) return;
+        hist.commit((p) => { const f = { ...p.files }; delete f[key]; p.files = f; }, "regen");
+        buildCodeView();
+      } }, icon("arrow.clockwise"), h("span", { class: "hide-sm", text: "Regenerate" })) : null;
+    const resetBtn = regenOwn ?? (fileScreen?.source != null ? h("button", { class: "btn btn-sm glass", title: "Throw away your code changes and regenerate this file from the design",
       onclick: async () => {
         if (!(await confirmSheet({ title: "Regenerate from design?", message: "Your typed code in this file is replaced by code generated from the screen's design. You can undo this.", confirm: "Regenerate", danger: false }))) return;
         hist.commit((p) => { screenById(p, fileScreen.id).source = null; }, "regen");
         refresh({ inspector: true }); buildCodeView();
-      } }, icon("arrow.clockwise"), h("span", { class: "hide-sm", text: "Regenerate" })) : null;
+      } }, icon("arrow.clockwise"), h("span", { class: "hide-sm", text: "Regenerate" })) : null);
     const tools = h("div", { class: "canvas-tools code-tools" },
       h("div", { class: "crumb glass", text: file.split("/").slice(1).join(" › ") }),
       h("div", { class: "hstack" }, resetBtn,
@@ -347,10 +431,11 @@ export function openEditor(app, project, { autorun = false } = {}) {
     canvas.replaceChildren(tools, h("div", { class: `code-ide${st.showCanvas ? "" : " no-canvas"}` }, nav, editorCol, canvasCol));
 
     code = {
-      ed, file, fileScreen, nav, issues, paused, canvasCol, drawBar, timer: 0, curTimer: 0, lineMap: [], diags: [],
+      ed, file, fileScreen, key, nav, issues, paused, canvasCol, drawBar, timer: 0, curTimer: 0, lineMap: [], diags: [],
       status(kind, n = 0) {
         const map = { ok: ["checkmark.circle", "Live", "ok"], typing: ["ellipsis", "Updating…", "busy"], warn: ["exclamationmark.triangle", `Live · ${n} not previewed`, "warn"],
-          error: ["xmark.octagon", "Preview paused", "error"], empty: ["doc", "Empty file", "warn"], ro: ["checkmark.circle", "Live", "ok"] };
+          error: ["xmark.octagon", "Preview paused", "error"], empty: ["doc", "Empty file", "warn"], ro: ["checkmark.circle", "Live", "ok"],
+          saved: ["checkmark.circle", "Saved", "ok"] };
         const [ic, label, cls] = map[kind];
         statusPill.className = `code-status ${cls}`;
         statusPill.replaceChildren(icon(ic), h("span", { text: label }));
@@ -374,26 +459,65 @@ export function openEditor(app, project, { autorun = false } = {}) {
         text: l, onclick: () => { st.mode = k; preview?.setMode(k); drawModeSeg(); } })));
   }
 
+  // Project navigator, Xcode style: the app folder, its groups (Views, Models, …) and files, plus README.
+  st.closedGroups ??= new Set();
   function drawFileNav() {
     if (!code) return;
-    const files = Object.keys(generate(P())).filter((f) => f.endsWith(".swift"));
-    const group = (title, list) => list.length ? [h("div", { class: "code-group", text: title }), ...list.map((f) => {
-      const s = screenOfFile(f);
-      return h("button", { "aria-pressed": String(f === code.file), title: f, onclick: () => {
-        if (s) { st.codeFile = f; openScreen(s.id); } else { st.codeFile = f; buildCodeView(); }
-      } }, icon(s ? "iphone" : f.endsWith("App.swift") ? "app" : "doc"), h("span", { text: f.split("/").pop() }),
-      s?.source != null ? h("span", { class: "code-edited", title: "Edited by hand", text: "M" }) : null);
-    })] : [];
-    const views = files.filter((f) => screenOfFile(f));
-    const other = files.filter((f) => !screenOfFile(f));
-    code.nav.replaceChildren(...group("App", other.filter((f) => !f.includes("/Views/"))), ...group("Screens", views), ...group("Shared", other.filter((f) => f.includes("/Views/"))));
+    const all = Object.keys(generate(P()));
+    const a = appDir();
+    const fileRow = (f, depth) => {
+      const s = screenOfFile(f), k = s ? null : ownKey(f);
+      const mine = k && !isGenerated(k);
+      const modified = s ? s.source != null : k ? P().files?.[k] != null && isGenerated(k) : false;
+      const row = h("button", { class: "code-file", "aria-pressed": String(f === code.file), title: f, style: { paddingLeft: 9 + depth * 14 + "px" },
+        onclick: () => { if (s) { st.codeFile = f; openScreen(s.id); } else { st.codeFile = f; buildCodeView(); } },
+        oncontextmenu: mine ? (e) => { e.preventDefault(); fileMenu(row, k); } : null },
+        icon(f.endsWith(".md") ? "doc.text" : "swift"), h("span", { text: f.split("/").pop() }),
+        modified ? h("span", { class: "code-edited", title: "Edited by hand", text: "M" }) : null,
+        mine ? h("span", { class: "code-more", role: "button", title: "Rename or delete", "aria-label": "File actions", onclick: (e) => { e.stopPropagation(); fileMenu(row, k); } }, icon("ellipsis")) : null);
+      return row;
+    };
+    const folder = (path, name, depth, kids) => {
+      const closed = st.closedGroups.has(path);
+      return [h("button", { class: "code-folder", style: { paddingLeft: 9 + depth * 14 + "px" }, "aria-expanded": String(!closed),
+        onclick: () => { closed ? st.closedGroups.delete(path) : st.closedGroups.add(path); drawFileNav(); } },
+        h("span", { class: "code-disclosure" }, icon("chevron.right")), icon("folder"), h("span", { text: name })), ...(closed ? [] : kids)];
+    };
+    // top-level files of the app folder first (App, ContentView), then sub-folders A→Z, Views first
+    const inApp = all.filter((f) => f.startsWith(a + "/")).map((f) => f.slice(a.length + 1));
+    const top = inApp.filter((f) => !f.includes("/")).sort((x, y) => (Number(y.endsWith("App.swift")) - Number(x.endsWith("App.swift"))) || x.localeCompare(y));
+    const dirs = [...new Set(inApp.filter((f) => f.includes("/")).map((f) => f.split("/")[0]))].sort((x, y) => Number(y === "Views") - Number(x === "Views") || x.localeCompare(y));
+    const dirKids = (d) => inApp.filter((f) => f.startsWith(d + "/")).sort((x, y) => {
+      const sx = screenOfFile(`${a}/${x}`) ? 0 : 1, sy = screenOfFile(`${a}/${y}`) ? 0 : 1;
+      return sx - sy || x.localeCompare(y);
+    }).map((f) => fileRow(`${a}/${f}`, 2));
+    const head = h("div", { class: "code-nav-head" }, h("span", { text: "Project" }),
+      h("button", { class: "btn btn-icon btn-ghost btn-sm", title: "New file", "aria-label": "New file", onclick: (e) => menu(e.currentTarget, [
+        { label: "Screen (with design)", icon: "iphone", onClick: () => newFile("screen") },
+        { label: "SwiftUI View", icon: "swift", onClick: () => newFile("view") },
+        "-",
+        { label: "Model (struct)", icon: "doc", onClick: () => newFile("model") },
+        { label: "Observable class", icon: "doc", onClick: () => newFile("observable") },
+        { label: "Swift File", icon: "doc", onClick: () => newFile("swift") },
+        { label: "Color extension", icon: "paintpalette", onClick: () => newFile("ext") },
+      ], { align: "left" }) }, icon("plus")));
+    code.nav.replaceChildren(head, ...folder(a, a, 0, [
+      ...top.map((f) => fileRow(`${a}/${f}`, 1)),
+      ...dirs.flatMap((d) => folder(`${a}/${d}`, d, 1, dirKids(d))),
+    ]), ...all.filter((f) => !f.startsWith(a + "/")).map((f) => fileRow(f, 0)));
+  }
+  function fileMenu(anchor, k) {
+    menu(anchor, [
+      { label: "Rename…", icon: "pencil", onClick: () => renameFile(k) },
+      { label: "Delete", icon: "trash", danger: true, onClick: () => deleteFile(k) },
+    ], { align: "left" });
   }
 
   /** Parses the current file: diagnostics, issue list, line ↔ view map. Commits when `commit` is set. */
   function analyze(text, commit) {
     if (!code) return;
     const s = code.fileScreen && screenById(P(), code.fileScreen.id);
-    if (!s) { code.ed.setDiagnostics([]); drawIssues([]); code.status("ro"); code.paused.hidden = true; return; }
+    if (!s) { code.ed.setDiagnostics([]); drawIssues([]); code.status(code.key ? "saved" : "ro"); code.paused.hidden = true; return; }
     // An empty file is an empty screen, not an error that keeps showing the old preview.
     const empty = !text.trim();
     const res = empty

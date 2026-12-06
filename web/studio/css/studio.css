@@ -847,3 +847,16 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 
 /* Other uses of the identifier at the caret (Xcode-style). */
 .ce-occ { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+
+/* Project navigator (Xcode style): folders with disclosure triangles, files, a New File button. */
+.code-nav-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px 9px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-3, var(--text-2)); }
+.code-files .code-folder { font-weight: 600; }
+.code-files .code-folder svg { color: #4ea8ff; opacity: 1; }
+.code-disclosure { display: inline-flex; width: 12px; flex: none !important; transition: transform .15s; }
+.code-disclosure svg { width: 11px !important; height: 11px !important; color: var(--text-2) !important; }
+.code-folder[aria-expanded="true"] .code-disclosure { transform: rotate(90deg); }
+.code-files .code-file svg:first-child { color: #f05138; opacity: 1; }
+.code-files .code-file[aria-pressed="true"] svg:first-child { color: #fff; }
+.code-more { display: none; flex: none !important; padding: 0 2px; border-radius: 4px; }
+.code-file:hover .code-more, .code-file[aria-pressed="true"] .code-more { display: inline-flex; }
+@media (max-width: 760px) { .code-nav-head, .code-folder { display: none !important; } .code-files .code-file { padding-left: 9px !important; } }

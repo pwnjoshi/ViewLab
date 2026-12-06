@@ -460,8 +460,21 @@ export function validateProject(raw) {
       .map((t) => ({ id: str(t.id, "", 40) || uid("t"), title: str(t.title, "Tab", 30), symbol: sym(t.symbol, "app"), screenId: t.screenId })),
     screens,
   };
+  // Hand-edited generated files (@app, @content, @components) and the user's own Swift files.
+  if (raw.files && typeof raw.files === "object") {
+    const files = {};
+    for (const [k, v] of Object.entries(raw.files).slice(0, 60)) {
+      if (typeof v === "string" && v.length <= 200000 && isUserFileKey(k)) files[k] = v;
+    }
+    if (Object.keys(files).length) p.files = files;
+  }
   if (p.navigation === "tabs" && !p.tabs.length) p.navigation = "stack";
   return p;
+}
+
+/** Keys allowed in project.files: the three generated files, or Folder/Name.swift / Name.swift. */
+export function isUserFileKey(k) {
+  return k === "@app" || k === "@content" || k === "@components" || /^(?:[A-Z][A-Za-z0-9]*\/)?[A-Z][A-Za-z0-9_+]*\.swift$/.test(k);
 }
 
 // Swift identifiers: UpperCamelCase type names, lowerCamelCase variables.

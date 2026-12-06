@@ -66,11 +66,15 @@ export function generate(project) {
   const app = swiftTypeName(project.name) || "MyApp";
   const names = typeNames(project);
   const files = {};
-  files[`${app}/${app}App.swift`] = appFile(project, app);
-  files[`${app}/ContentView.swift`] = contentView(project, names);
+  // project.files: "@app", "@content", "@components" are hand-edited versions of the generated files;
+  // other keys ("Models/Item.swift") are the user's own files, relative to the app folder.
+  const own = project.files ?? {};
+  files[`${app}/${app}App.swift`] = own["@app"] ?? appFile(project, app);
+  files[`${app}/ContentView.swift`] = own["@content"] ?? contentView(project, names);
   // A screen edited in the Code editor keeps the user's exact source.
   for (const s of project.screens) files[`${app}/Views/${names.get(s.id)}.swift`] = s.source ?? screenFile(project, s, names);
-  files[`${app}/Views/Components.swift`] = componentsFile(project);
+  files[`${app}/Views/Components.swift`] = own["@components"] ?? componentsFile(project);
+  for (const [k, v] of Object.entries(own)) if (!k.startsWith("@") && !files[`${app}/${k}`]) files[`${app}/${k}`] = v;
   files["README.md"] = readme(project, app);
   return files;
 }
