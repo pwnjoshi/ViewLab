@@ -3,6 +3,7 @@
 **Build and learn iPhone apps in your browser. No Mac needed.**
 
 [![CI](https://github.com/pwnjoshi/ViewLab/actions/workflows/ci.yml/badge.svg)](https://github.com/pwnjoshi/ViewLab/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ViewLab lets you design iPhone screens, write SwiftUI and watch it run on a phone preview, practise Swift in a
 playground, and prepare for Swift/SwiftUI exams, all in one browser tab. No account, nothing to install,
@@ -96,6 +97,11 @@ repository using `netlify.toml`.
 - The Swift interpreter covers a large teaching subset of Swift, not the whole language. Its results were checked
   against the real Swift compiler for the course and test programs.
 - SF Pro and SF Symbols can't be bundled for the web; ViewLab uses the Inter font and SF-style icons instead.
+
+## License
+
+[MIT](LICENSE) © 2026 Pawan Joshi. The bundled Inter font is under the SIL Open Font License
+(`web/studio/fonts/Inter-OFL.txt`).
 
 Swift, SwiftUI, Xcode, iPhone, iPad and Mac are trademarks of Apple Inc. ViewLab is an independent project and is not
 affiliated with or endorsed by Apple.

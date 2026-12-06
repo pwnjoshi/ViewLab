@@ -1,6 +1,7 @@
 {
   "name": "viewlab",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "ViewLab: SwiftUI designer, Swift Playground and Learn course in the browser. Dev tooling only; the app itself has no build step.",
   "scripts": {
