@@ -179,7 +179,7 @@ function dashboard() {
 
 // ---------------- new project wizard ----------------
 function newProjectWizard() {
-  const state = { step: 0, template: "tabs", name: "My App", organization: "com.example", accent: "#0a84ff",
+  const state = { step: 0, template: "app", name: "My App", organization: "com.example", accent: "#0a84ff",
                   symbol: "sparkles", device: "iphone-16-pro", appearance: "system" };
   let preview = null;
 

@@ -20,6 +20,7 @@ test("every library component can be added without errors", async ({ page }) => 
   const errors = watchErrors(page);
   await page.goto("/studio/demo/settings");
   await expect(page).toHaveURL(/\/studio\/p\//);
+  await page.getByRole("button", { name: "Design", exact: true }).click();
   const n = await page.locator(".lib-item").count();
   expect(n).toBeGreaterThan(50);
   for (let i = 0; i < n; i++) {
@@ -127,4 +128,86 @@ test("code IDE: build console, assets catalog, source control commit and diff, f
   await page.locator(".ce-fold.folded").first().click({ force: true });
   await expect(ta).toHaveValue(before);
   expect(errors).toEqual([]);
+});
+
+test("live app: edits to ContentView and the App file run in the preview, and print() goes to the console", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio/demo/settings");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  await page.locator(".code-files").getByRole("button", { name: "ContentView.swift" }).click();
+  const ta = page.locator(".ce-input").first();
+  await ta.evaluate((el) => {
+    el.value = 'import SwiftUI\n\nstruct ContentView: View {\n    @State private var n = 0\n    var body: some View {\n        VStack {\n            Text("Edited ContentView \\(n)")\n            Button("Add") { n += 1; print("tapped \\(n)") }\n        }\n    }\n}\n';
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const phone = page.locator(".code-stage");
+  await expect(phone.getByText("Edited ContentView 0")).toBeVisible();
+  await expect(page.locator(".code-status")).toContainText("Running app");
+  await phone.getByRole("button", { name: "Add" }).click();
+  await expect(phone.getByText("Edited ContentView 1")).toBeVisible();
+  await expect(page.getByRole("log", { name: "Console" })).toContainText("tapped 1");
+  // the App file: wrap ContentView in a NavigationStack with a title
+  await page.locator(".code-files").getByRole("button", { name: "SettingsApp.swift" }).click();
+  await ta.evaluate((el) => {
+    el.value = el.value.replace(/ContentView\(\)/, 'NavigationStack { ContentView().navigationTitle("From App") }');
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(phone.getByText("From App").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("new App project: only the app file and ContentView, Interact first, and ContentView edits run", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio/demo/app");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  const nav = page.locator(".code-files");
+  await expect(nav.locator(".code-file")).toHaveText([/App\.swift/, "ContentView.swift", "Assets.xcassets"]);
+  await expect(page.getByRole("button", { name: "Design", exact: true })).toBeHidden();
+  const seg = page.locator(".code-canvas-bar .segmented button");
+  await expect(seg.first()).toHaveText("Interact");
+  await expect(seg.first()).toHaveAttribute("aria-pressed", "true");
+  const phone = page.locator(".code-stage");
+  await expect(phone.getByText("Hello, world!")).toBeVisible();
+  const ta = page.locator(".ce-input").first();
+  await ta.evaluate((el) => { el.value = el.value.replace("Hello, world!", "Hi from ContentView"); el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await expect(phone.getByText("Hi from ContentView")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("live engine: fonts, materials, chart domain and annotations render like iOS", async ({ page }) => {
+  await page.goto("/studio/demo/app");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  const ta = page.locator(".ce-input").first();
+  await ta.evaluate((el) => {
+    el.value = `import SwiftUI
+import Charts
+struct ContentView: View {
+    @State private var on = true
+    var body: some View {
+        VStack {
+            Text("Big").font(.title2.bold())
+            Text("Head").font(.headline)
+            Chart {
+                LineMark(x: .value("D", "Mon"), y: .value("P", 190))
+                LineMark(x: .value("D", "Tue"), y: .value("P", 196))
+                RuleMark(y: .value("T", 195)).annotation(position: .top) { Text("Target") }
+            }
+            .chartYScale(domain: 185...200)
+            Toggle("Show Data Points", isOn: $on)
+        }
+        .padding()
+        .background(.thinMaterial)
+    }
+}
+`;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const phone = page.locator(".code-stage");
+  await expect(phone.getByText("Big")).toHaveCSS("font-size", "22px");
+  await expect(phone.getByText("Big")).toHaveCSS("font-weight", "700");
+  await expect(phone.getByText("Head")).toHaveCSS("font-weight", "600");
+  await expect(phone.locator("svg text", { hasText: "185" })).toHaveCount(1);
+  await expect(phone.locator("svg text", { hasText: "Target" })).toHaveCount(1);
+  const label = await phone.getByText("Show Data Points").boundingBox();
+  expect(label?.height ?? 99).toBeLessThan(30); // one line, not squeezed
 });

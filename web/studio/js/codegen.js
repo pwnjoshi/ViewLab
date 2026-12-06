@@ -71,12 +71,12 @@ export function generate(project) {
   const own = project.files ?? {};
   files[`${app}/${app}App.swift`] = own["@app"] ?? appFile(project, app);
   files[`${app}/ContentView.swift`] = own["@content"] ?? contentView(project, names);
-  // A screen edited in the Code editor keeps the user's exact source.
-  for (const s of project.screens) files[`${app}/Views/${names.get(s.id)}.swift`] = s.source ?? screenFile(project, s, names);
-  files[`${app}/Views/Components.swift`] = own["@components"] ?? componentsFile(project);
+  // A screen edited in the Code editor keeps the user's exact source. A code-only project (the App
+  // template) has no design screens or helper views: just the app file, ContentView and the user's files.
+  if (!project.codeOnly) for (const s of project.screens) files[`${app}/Views/${names.get(s.id)}.swift`] = s.source ?? screenFile(project, s, names);
+  if (!project.codeOnly) files[`${app}/Views/Components.swift`] = own["@components"] ?? componentsFile(project);
   for (const [k, v] of Object.entries(own)) if (!k.startsWith("@") && !files[`${app}/${k}`]) files[`${app}/${k}`] = v;
   Object.assign(files, assetCatalog(project, app));
-  files["README.md"] = readme(project, app);
   return files;
 }
 

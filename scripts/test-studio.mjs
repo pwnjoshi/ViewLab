@@ -153,6 +153,7 @@ struct DrawView: View {
   // Existing templates still round-trip
   for (const t of Object.keys(M.TEMPLATES)) {
     const p = makeProject({ template: t });
+    if (p.codeOnly) { const f = generate(p); ok(Object.keys(f).filter((k) => k.endsWith(".swift")).length === 2 && !f["README.md"], "app template: only the App file and ContentView"); continue; }
     for (const s of p.screens) {
       const code = generate(p)[Object.keys(generate(p)).find((f) => f.endsWith(`/${typeNames(p).get(s.id)}.swift`))];
       const r = parseScreen(code, { screen: s, project: p });

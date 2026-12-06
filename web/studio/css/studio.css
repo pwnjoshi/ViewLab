@@ -959,3 +959,17 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .diff-row.del { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .diff-ln { color: var(--text-2); text-align: right; padding-right: 8px; user-select: none; }
 .diff-k { color: var(--text-2); user-select: none; }
+
+.dbg-line.print { color: var(--text); }
+.code-stage .sui-app { height: 100%; }
+
+/* Phone: the Code view scrolls as one column (files, editor, then the live phone), each part with room to work. */
+@media (max-width: 860px) {
+  .code-files { flex-direction: row; align-items: center; flex-wrap: nowrap; }
+  .code-files .nav-tree { display: flex; gap: 4px; flex: none; overflow: visible; }
+  .code-files .nav-tabs, .code-files .code-nav-head, .code-files .nav-filter { display: none !important; }
+  .code-ide, .code-ide.no-canvas { grid-template-rows: auto minmax(380px, 68dvh) minmax(540px, 82dvh); overflow-y: auto; }
+  .code-editor-col .code-note { font-size: 12px; }
+  .code-issues.open { min-height: 0; max-height: 34%; }
+  .code-tabs { display: none; }
+}

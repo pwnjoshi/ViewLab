@@ -828,7 +828,8 @@ export class LiveSwiftUI {
       btn.onclick = () => { b?.set(!on); this.render(); };
       return btn;
     }
-    const el = h("label", { class: "sui-control sui-grow-w" }, ...(ctx.labelsHidden ? [] : lab), h("span", { class: "grow" }), input);
+    const shown = ctx.labelsHidden ? [] : lab;
+    const el = h("label", { class: "sui-control sui-grow-w" }, ...shown, shown.some((x) => x.classList?.contains("grow")) ? null : h("span", { class: "grow" }), input);
     return el;
   }
 
@@ -1444,7 +1445,9 @@ export class LiveSwiftUI {
         } else if (k instanceof SView && /Mark$/.test(k.kind)) {
           const val = (l) => { const s = arg(k, l); return s instanceof SSym && s.args ? { label: str(s.args[0]?.v, this), v: s.args[1]?.v } : s !== undefined ? { label: l, v: s } : null; };
           const fg = k.mods.find((m) => m.name === "foregroundStyle")?.args[0]?.v;
-          marks.push({ kind: k.kind, x: val("x"), y: val("y"), angle: val("angle"), color: colorOf(fg, this), byName: fg instanceof SSym && fg.args ? str(fg.args[1]?.v, this) : null });
+          const ann = k.mods.find((m) => m.name === "annotation");
+          const annText = ann ? this.flat(this.builder(ann.args.find((x) => x.v instanceof SFunc)?.v)).map((t) => t instanceof SView && t.kind === "Text" ? str(arg(t, null, 0), this) : "").join(" ") : "";
+          marks.push({ kind: k.kind, x: val("x"), y: val("y"), angle: val("angle"), color: colorOf(fg, this), byName: fg instanceof SSym && fg.args ? str(fg.args[1]?.v, this) : null, ann: annText });
         }
       }
     };
@@ -1473,10 +1476,13 @@ export class LiveSwiftUI {
     }
     const xs = [...new Set(marks.map((m) => str(m.x?.v, this)))];
     const ys = marks.map((m) => Number(m.y?.v ?? 0));
-    const maxY = Math.max(1, ...ys) * 1.1;
+    // y range: chartYScale(domain: a...b) when given, else 0…max (like Charts' default for bars and lines)
+    const dom = v.mods?.find((m) => m.name === "chartYScale")?.args.find((x) => x.label === "domain")?.v;
+    const minY = dom instanceof SRange ? Number(dom.lo) : 0;
+    const maxY = dom instanceof SRange ? Number(dom.hi) : Math.max(1, ...ys) * 1.1;
     const X = (label) => pad + (xs.indexOf(label) + 0.5) * ((W - pad - 6) / Math.max(1, xs.length));
-    const Y = (n) => H - 22 - (n / maxY) * (H - 34);
-    for (let g = 0; g <= 4; g++) { const yv = (maxY / 4) * g; svg.append(ns("line", { x1: pad, x2: W - 4, y1: Y(yv), y2: Y(yv), stroke: "currentColor", "stroke-opacity": 0.12 })); const t = ns("text", { x: pad - 4, y: Y(yv) + 3, "text-anchor": "end", "font-size": 9, fill: "currentColor", opacity: 0.6 }); t.textContent = String(Math.round(yv)); svg.append(t); }
+    const Y = (n) => H - 22 - ((Math.min(maxY, Math.max(minY, n)) - minY) / (maxY - minY || 1)) * (H - 34);
+    for (let g = 0; g <= 4; g++) { const yv = minY + ((maxY - minY) / 4) * g; svg.append(ns("line", { x1: pad, x2: W - 4, y1: Y(yv), y2: Y(yv), stroke: "currentColor", "stroke-opacity": 0.12 })); const t = ns("text", { x: pad - 4, y: Y(yv) + 3, "text-anchor": "end", "font-size": 9, fill: "currentColor", opacity: 0.6 }); t.textContent = String(Math.round(yv)); svg.append(t); }
     xs.forEach((l) => { const t = ns("text", { x: X(l), y: H - 6, "text-anchor": "middle", "font-size": 9, fill: "currentColor", opacity: 0.7 }); t.textContent = l; svg.append(t); });
     const bw = Math.max(4, ((W - pad - 6) / Math.max(1, xs.length)) * 0.6 / Math.max(1, series.length));
     for (const s of series) {
@@ -1492,7 +1498,10 @@ export class LiveSwiftUI {
         const x = X(str(m.x?.v, this)), y = Y(Number(m.y?.v ?? 0));
         if (m.kind === "BarMark") svg.append(ns("rect", { x: x - (bw * series.length) / 2 + si * bw, y, width: bw, height: Y(0) - y, rx: 3, fill: colorFor(m) }));
         if (m.kind === "PointMark") svg.append(ns("circle", { cx: x, cy: y, r: 4, fill: colorFor(m) }));
-        if (m.kind === "RuleMark") svg.append(ns("line", { x1: pad, x2: W - 4, y1: y, y2: y, stroke: colorFor(m), "stroke-dasharray": "4 3" }));
+        if (m.kind === "RuleMark") {
+          svg.append(ns("line", { x1: pad, x2: W - 4, y1: y, y2: y, stroke: colorFor(m), "stroke-dasharray": "4 3" }));
+          if (m.ann) { const t = ns("text", { x: (pad + W) / 2, y: y - 5, "text-anchor": "middle", "font-size": 9, "font-weight": 600, fill: colorFor(m) }); t.textContent = m.ann; svg.append(t); }
+        }
       }
     }
     return h("div", { class: "sui-chart-wrap sui-grow-w" }, svg);
@@ -1591,6 +1600,8 @@ function colorOf(v, live) {
       return c;
     }
     if (last === "tint") return "var(--tint)";
+    const mat = { ultraThinMaterial: 0.06, thinMaterial: 0.1, regularMaterial: 0.14, thickMaterial: 0.2, ultraThickMaterial: 0.26, bar: 0.14 }[last];
+    if (mat) return `color-mix(in srgb, var(--label) ${Math.round(mat * 100)}%, transparent)`;
     return null;
   }
   if (v instanceof SView && /Gradient$/.test(v.kind)) return null;
@@ -1622,8 +1633,9 @@ function fontCss(v, live) {
     if (last === "italic") style = "italic ";
     if (last === "monospaced") family = designFont("monospaced");
   }
-  return `${style}${weight} ${size}px/${line}px ${family || "inherit"}`;
+  return `${style}${weight} ${size}px/${line}px ${family && family !== "inherit" ? family : SYSTEM_FONT}`;
 }
+const SYSTEM_FONT = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', InterVariable, Inter, system-ui, sans-serif";
 function designFont(d) { return d === "rounded" ? "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif" : d === "monospaced" ? "ui-monospace, SFMono-Regular, Menlo, monospace" : d === "serif" ? "ui-serif, 'New York', Georgia, serif" : "inherit"; }
 function zAlign(a) {
   const m = { center: ["center", "center"], top: ["start", "center"], bottom: ["end", "center"], leading: ["center", "start"], trailing: ["center", "end"],

@@ -232,6 +232,21 @@ const C = makeComponent;
 function withChildren(c, kids) { c.children = kids; return c; }
 
 export const TEMPLATES = {
+  app: {
+    name: "App", icon: "swift", blurb: "Xcode's App template: ContentView and the app file. Write SwiftUI.",
+    build(name = "MyApp") {
+      // the model still needs a screen (the Design view); a code-only project hides it and runs its files
+      const home = makeScreen("HomeView", "Home", "scroll");
+      const app = swiftTypeName(name) || "MyApp";
+      return {
+        navigation: "stack", rootScreenId: home.id, tabs: [], screens: [home], codeOnly: true,
+        files: {
+          "@app": `//\n//  ${app}App.swift\n//  ${app}\n//\n\nimport SwiftUI\n\n@main\nstruct ${app}App: App {\n    var body: some Scene {\n        WindowGroup {\n            ContentView()\n        }\n    }\n}\n`,
+          "@content": `//\n//  ContentView.swift\n//  ${app}\n//\n\nimport SwiftUI\n\nstruct ContentView: View {\n    var body: some View {\n        VStack {\n            Image(systemName: "globe")\n                .imageScale(.large)\n                .foregroundStyle(.tint)\n            Text("Hello, world!")\n        }\n        .padding()\n    }\n}\n\n#Preview {\n    ContentView()\n}\n`,
+        },
+      };
+    },
+  },
   blank: {
     name: "Blank", icon: "app", blurb: "One screen in a navigation stack.",
     build() {
@@ -373,7 +388,7 @@ export function makeProject({ name = "My App", organization = "com.example", acc
     accent, icon: { symbol, color: accent }, template, deploymentTarget: "17.0",
     appearance: "system", device: "iphone-16-pro",
     created: now, modified: now,
-    ...t.build(),
+    ...t.build(name),
   };
 }
 
@@ -460,6 +475,7 @@ export function validateProject(raw) {
       .map((t) => ({ id: str(t.id, "", 40) || uid("t"), title: str(t.title, "Tab", 30), symbol: sym(t.symbol, "app"), screenId: t.screenId })),
     screens,
   };
+  if (raw.codeOnly === true) p.codeOnly = true;
   // Hand-edited generated files (@app, @content, @components) and the user's own Swift files.
   if (raw.files && typeof raw.files === "object") {
     const files = {};

@@ -7,6 +7,7 @@ import { Preview, PreviewGroup } from "./render.js";
 import { generate, typeNames } from "./codegen.js";
 import { componentInspector, screenInspector, appInspector } from "./inspector.js";
 import { symbolPickerButton } from "./ui.js";
+import { LiveSwiftUI } from "./swiftui/live.js";
 import { bracketPairs } from "./codeeditor.js";
 import { appIcon, confirmSheet, fullscreenButton, menu, sheet, getTheme, setTheme, themeIcon, toast } from "./ui.js";
 import { exportProjectFile, exportSource, runOnPhone, shareLink, syncLive } from "./share.js";
@@ -22,8 +23,8 @@ export function openEditor(app, project, { autorun = false } = {}) {
   const st = {
     screenId: (project.navigation === "tabs" ? project.tabs[0]?.screenId : project.rootScreenId) ?? project.screens[0].id,
     selected: null,
-    view: localStorage.getItem("webui.studio.view") === "design" ? "design" : "code", // code (default) | design
-    mode: "select",     // select | interact
+    view: !project.codeOnly && localStorage.getItem("webui.studio.view") === "design" ? "design" : "code", // code (default) | design
+    mode: "interact",   // interact (default: use the app) | select (click views to edit them)
     inspTab: localStorage.getItem("webui.studio.inspTab") ?? "attributes",
     codeFile: null,
   };
@@ -188,6 +189,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   function drawCanvas() {
     panes.classList.toggle("code-mode", st.view === "code");
     applyLayout(false);
+    viewSeg.style.display = P().codeOnly ? "none" : ""; // a code-only project has no design screens
     viewSeg.replaceChildren(...[["code", "Code"], ["design", "Design"]].map(([k, l]) =>
       h("button", { "aria-pressed": String(st.view === k), text: l, onclick: () => {
         if (st.view === k) return;
@@ -200,7 +202,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
       return;
     }
     code?.ed.destroy(); code = null;
-    modeSeg.replaceChildren(...[["select", "Select"], ["interact", "Interact"]].map(([k, l]) =>
+    modeSeg.replaceChildren(...[["interact", "Interact"], ["select", "Select"]].map(([k, l]) =>
       h("button", { "aria-pressed": String(st.mode === k), title: k === "select" ? "Click views to edit them" : "Use the app: tap links, toggles and tabs",
         text: l, onclick: () => { st.mode = k; preview?.setMode(k); drawCanvas(); } })));
     if (!canvas.contains(stage)) {
@@ -317,11 +319,53 @@ export function openEditor(app, project, { autorun = false } = {}) {
   const isGenerated = (k) => k === "@app" || k === "@content" || k === "@components";
 
   function saveOwnFile(key, text) {
+    const wasApp = runsAsApp();
     hist.commit((p) => { p.files = { ...(p.files ?? {}), [key]: text }; }, "code");
     undoBtn.disabled = !hist.canUndo; redoBtn.disabled = !hist.canRedo;
     drawFileNav();
     code?.status("saved");
+    if (!wasApp && st.showCanvas) buildCodeView(); else reloadLiveApp();
   }
+
+  // ---------- Live app: once App, ContentView or the user's own files are edited, the canvas runs the whole
+  // project's Swift (all files, from @main) in the live SwiftUI engine, so every file's edits show. ----------
+  var liveApp = null, liveHost = null, liveTimer = 0;
+  const runsAsApp = () => !!P().codeOnly || Object.keys(P().files ?? {}).length > 0;
+  /** Every Swift file joined, without #Preview blocks (the app starts from @main, as on a phone). */
+  function appSource() {
+    let src = Object.entries(generate(P())).filter(([f]) => f.endsWith(".swift")).map(([, v]) => v).join("\n");
+    for (let i = src.indexOf("#Preview"); i >= 0; i = src.indexOf("#Preview", i)) {
+      const open = src.indexOf("{", i);
+      if (open < 0) break;
+      let d = 0, j = open;
+      for (; j < src.length; j++) { if (src[j] === "{") d++; else if (src[j] === "}" && --d === 0) break; }
+      src = src.slice(0, i) + src.slice(j + 1);
+    }
+    return src;
+  }
+  function startLiveApp(host) {
+    if (liveApp && liveHost === host && host.isConnected) { reloadLiveApp(); return; }
+    stopLiveApp();
+    host.replaceChildren();
+    liveHost = host;
+    liveApp = new LiveSwiftUI(host, {
+      maxScale: 1,
+      onStatus: (s) => {
+        if (!code) return;
+        code.status(s.ok ? "app" : "apperr");
+        if (!s.ok) logLine("error", `Run: ${s.error.line ? `line ${s.error.line}: ` : ""}${s.error.message}`);
+      },
+      onLog: (t) => { for (const line of t.split("\n")) if (line) logLine("print", line); if (code && st.consoleTab === "console") drawIssues(code.diags); },
+    });
+    logLine("info", `Running ${P().name} from @main (${Object.keys(generate(P())).filter((f) => f.endsWith(".swift")).length} files)`);
+    reloadLiveApp(false);
+  }
+  function reloadLiveApp(keepState = true) {
+    if (!liveApp) return;
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => liveApp?.load(appSource(), { keepState }), 120);
+  }
+  function stopLiveApp() { liveApp = null; liveHost = null; }
 
   /** Small sheet asking for a type name; resolves to it or null. */
   function askName(title, placeholder) {
@@ -378,7 +422,8 @@ export function openEditor(app, project, { autorun = false } = {}) {
     const files = generate(P());
     const names = Object.keys(files).filter((f) => f.endsWith(".swift"));
     const mine = fileKeyFor(st.screenId);
-    if (!files[st.codeFile] || (screenOfFile(st.codeFile) && st.codeFile !== mine)) st.codeFile = mine;
+    if (P().codeOnly && !files[st.codeFile]) st.codeFile = `${appDir()}/ContentView.swift`;
+    else if (!files[st.codeFile] || (screenOfFile(st.codeFile) && st.codeFile !== mine)) st.codeFile = mine;
     const file = st.codeFile;
     const fileScreen = screenOfFile(file);
     const key = fileScreen ? null : ownKey(file);
@@ -399,18 +444,18 @@ export function openEditor(app, project, { autorun = false } = {}) {
     const statusPill = h("div", { class: "code-status" });
     const paused = h("div", { class: "code-paused glass", hidden: true });
     const edited = key && P().files?.[key] != null;
-    const note = key && isGenerated(key) ? h("div", { class: "code-note" }, icon("info.circle"),
+    const note = P().codeOnly ? null : key && isGenerated(key) ? h("div", { class: "code-note" }, icon("info.circle"),
       h("span", { text: edited
-        ? "Edited by you: this version is exported as it is, and the Studio no longer rewrites it from your app settings. The canvas still previews your screens."
+        ? "Edited by you: this version is exported as it is, and the Studio no longer rewrites it from your app settings. The preview runs the whole app, including this file."
         : file.endsWith("Components.swift")
           ? "Shared helper views used by your screens. Generated by the Studio; edit it and your version is kept."
           : "Generated from your app settings (name, navigation, tabs, accent). Edit it and your version is kept and exported." }))
-      : key ? h("div", { class: "code-note" }, icon("info.circle"), h("span", { text: "Your own file: saved with the project and exported with the Xcode source. The canvas previews screens, not this file." }))
+      : key ? h("div", { class: "code-note" }, icon("info.circle"), h("span", { text: "Your own file: saved with the project and exported with the Xcode source. The preview runs the whole app, including this file." }))
       : readOnly ? h("div", { class: "code-note" }, icon("info.circle"), h("span", { text: "Project notes, generated for the exported Xcode project." })) : null;
     const canvasBtn = h("button", { class: "btn btn-sm glass", "aria-pressed": String(st.showCanvas), title: "Show or hide the live canvas",
       onclick: () => { st.showCanvas = !st.showCanvas; localStorage.setItem("webui.studio.codeCanvas", st.showCanvas ? "1" : "0"); buildCodeView(); } },
       icon("rectangle.righthalf.inset.filled"), h("span", { class: "hide-sm", text: "Canvas" }));
-    const regenOwn = edited && isGenerated(key) ? h("button", { class: "btn btn-sm glass", title: "Throw away your edits and let the Studio generate this file again",
+    const regenOwn = edited && isGenerated(key) && !P().codeOnly ? h("button", { class: "btn btn-sm glass", title: "Throw away your edits and let the Studio generate this file again",
       onclick: async () => {
         if (!(await confirmSheet({ title: "Regenerate this file?", message: "Your edits are replaced by the generated version. You can undo this.", confirm: "Regenerate", danger: false }))) return;
         hist.commit((p) => { const f = { ...p.files }; delete f[key]; p.files = f; }, "regen");
@@ -449,7 +494,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
       status(kind, n = 0) {
         const map = { ok: ["checkmark.circle", "Live", "ok"], typing: ["ellipsis", "Updating…", "busy"], warn: ["exclamationmark.triangle", `Live · ${n} not previewed`, "warn"],
           error: ["xmark.octagon", "Preview paused", "error"], empty: ["doc", "Empty file", "warn"], ro: ["checkmark.circle", "Live", "ok"],
-          saved: ["checkmark.circle", "Saved", "ok"] };
+          saved: ["checkmark.circle", "Saved", "ok"], app: ["play.fill", "Running app", "ok"], apperr: ["xmark.octagon", "App stopped: see Console", "error"] };
         const [ic, label, cls] = map[kind];
         statusPill.className = `code-status ${cls}`;
         statusPill.replaceChildren(icon(ic), h("span", { text: label }));
@@ -457,7 +502,11 @@ export function openEditor(app, project, { autorun = false } = {}) {
     };
     drawModeSeg();
     drawFileNav();
-    if (st.showCanvas) {
+    if (st.showCanvas && runsAsApp()) {
+      preview?.destroy(); preview = null;
+      startLiveApp(codeStage);
+    } else if (st.showCanvas) {
+      stopLiveApp();
       if (!preview) makePreview(codeStage);
       else { preview.setProject(P()); preview.show(st.screenId); }
       preview.select(st.selected);
@@ -472,7 +521,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   document.addEventListener("keydown", onBuildKey);
 
   function drawModeSeg() {
-    modeSeg.replaceChildren(...[["select", "Select"], ["interact", "Interact"]].map(([k, l]) =>
+    modeSeg.replaceChildren(...[["interact", "Interact"], ["select", "Select"]].map(([k, l]) =>
       h("button", { "aria-pressed": String(st.mode === k), title: k === "select" ? "Click views to find them in the code" : "Use the app: tap links, toggles and tabs",
         text: l, onclick: () => { st.mode = k; preview?.setMode(k); drawModeSeg(); } })));
   }
@@ -593,7 +642,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     const fileRow = (f, depth) => {
       const s = screenOfFile(f), k = s ? null : ownKey(f);
       const mine = k && !isGenerated(k);
-      const modified = s ? s.source != null : k ? P().files?.[k] != null && isGenerated(k) : false;
+      const modified = !P().codeOnly && (s ? s.source != null : k ? P().files?.[k] != null && isGenerated(k) : false);
       const row = h("button", { class: "code-file", "aria-pressed": String(f === code.file), title: f, style: { paddingLeft: 9 + depth * 14 + "px" },
         onclick: () => { if (s) { st.codeFile = f; openScreen(s.id); } else { st.codeFile = f; buildCodeView(); } },
         oncontextmenu: mine ? (e) => { e.preventDefault(); fileMenu(row, k); } : null },
@@ -652,7 +701,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   function analyze(text, commit) {
     if (!code) return;
     const s = code.fileScreen && screenById(P(), code.fileScreen.id);
-    if (!s) { code.ed.setDiagnostics([]); drawIssues([]); code.status(code.key ? "saved" : "ro"); code.paused.hidden = true; return; }
+    if (!s) { code.ed.setDiagnostics([]); drawIssues([]); if (!liveApp) code.status(code.key ? "saved" : "ro"); code.paused.hidden = true; return; }
     // An empty file is an empty screen, not an error that keeps showing the old preview.
     const empty = !text.trim();
     const res = empty
@@ -676,7 +725,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
       code.paused.onclick = () => code.ed.goTo(errors[0].line, errors[0].col);
     }
     const nWarn = res.diags.filter((d) => d.severity === "warning").length;
-    code.status(errors.length ? "error" : empty ? "empty" : nWarn ? "warn" : "ok", nWarn);
+    if (!liveApp) code.status(errors.length ? "error" : empty ? "empty" : nWarn ? "warn" : "ok", nWarn);
     if (!commit) return;
     const renamed = res.typeName && res.typeName !== s.name && /^[A-Z][A-Za-z0-9_]*$/.test(res.typeName) && !P().screens.some((x) => x.id !== s.id && x.name === res.typeName);
     hist.commit((p) => {
@@ -698,6 +747,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     if (st.selected && !findComponent(screen(), st.selected)) st.selected = null;
     if (preview) { preview.setProject(p); preview.select(st.selected); }
     drawLeft(); drawRight(); drawCrumb(); drawFileNav();
+    reloadLiveApp();
     syncLive(p);
     sim?.update();
   }
@@ -978,7 +1028,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
         onclick: () => { st.inspTab = k; localStorage.setItem("webui.studio.inspTab", k); drawRight(); } }, icon(ic))));
     let body;
     const s = screen();
-    if (st.inspTab === "app") body = appInspector(P(), edit);
+    if (st.inspTab === "app" || (P().codeOnly && st.inspTab === "attributes")) body = appInspector(P(), edit);
     else if (st.inspTab === "history") body = historyInspector({ hist, goto: (steps) => {
       for (let i = 0; i < Math.abs(steps); i++) steps < 0 ? hist.undo() : hist.redo();
       afterHistory();
