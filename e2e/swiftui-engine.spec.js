@@ -453,6 +453,8 @@ test("every lesson's live previews start without an error", async ({ page }) => 
 test("image sets: Image(\"Name\") draws the project's image, the catalog lists it and the source export has it", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/studio");
+  // builds the project with the studio's own modules, which a bundled (deployed) build doesn't serve one by one
+  test.skip((await page.request.get("/studio/js/model.js")).status() !== 200, "needs the unbundled studio modules");
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="red"/></svg>';
   const json = await page.evaluate(async (svg) => {
     const { makeProject, validateProject } = await import("/studio/js/model.js");
