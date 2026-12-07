@@ -480,3 +480,41 @@ test("image sets: Image(\"Name\") draws the project's image, the catalog lists i
   expect(bytes.includes(Buffer.from("Assets.xcassets/RedDot.imageset/Contents.json"))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("live app: the chosen appearance, .opacity on RGB colours, Label icons in the foreground colour, apple.logo and mic symbols", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;inset:0;z-index:99999"; document.body.append(host);
+    let dark = false;
+    const live = new LiveSwiftUI(host, { maxScale: 1, dark: () => dark });
+    live.load(`import SwiftUI
+let brand = Color(red: 0.3, green: 0.25, blue: 0.9)
+struct ContentView: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        VStack {
+            Text(scheme == .dark ? "Dark now" : "Light now")
+            Capsule().fill(brand.opacity(0.5)).frame(width: 6, height: 20)
+            Label("Continue with Apple", systemImage: "apple.logo").foregroundStyle(.white)
+            Image(systemName: "mic.fill")
+        }
+    }
+}`, { keepState: false });
+    const light = host.innerText.includes("Light now") && !host.querySelector(".ios.dark");
+    dark = true; live.render();
+    const darkOk = host.innerText.includes("Dark now") && !!host.querySelector(".ios.dark");
+    const bar = getComputedStyle(host.querySelector(".sui-shape")).backgroundColor;
+    const iconColor = getComputedStyle(host.querySelector(".sui-label-icon")).color;
+    const paths = [...host.querySelectorAll(".sui-sf path")].map((p) => p.getAttribute("d") ?? "");
+    return { light, darkOk, bar, iconColor, symbols: paths.filter((d) => d.length > 60).length };
+  });
+  expect(out.light).toBe(true);
+  expect(out.darkOk).toBe(true);
+  expect(out.bar).toContain("/ 0.5");
+  expect(out.iconColor).toBe("rgb(255, 255, 255)");
+  expect(out.symbols).toBeGreaterThanOrEqual(2); // apple.logo and mic drawn, not the fallback square
+  expect(errors).toEqual([]);
+});

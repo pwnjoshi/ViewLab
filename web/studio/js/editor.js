@@ -168,6 +168,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   function setPhoneAppearance(a) {
     if (P().appearance !== a) edit((p) => { p.appearance = a; }, "appearance", { rerender: true });
     drawCanvasTools();
+    liveApp?.render(); // the running app follows too
   }
   const phoneDark = () => P().appearance === "dark" || (P().appearance === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   function schemeBtn() {
@@ -351,6 +352,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     liveApp = new LiveSwiftUI(host, {
       maxScale: 1,
       images: (n) => P().images?.[n] ?? null,
+      dark: () => phoneDark(),
       onStatus: (s) => {
         if (!code) return;
         code.status(s.ok ? "app" : "apperr");

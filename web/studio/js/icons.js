@@ -38,6 +38,8 @@ const P = {
   "pencil": "M4.5 19.5 5.5 15 16 4.5l3.5 3.5L9 18.5ZM14 6.5l3.5 3.5",
   "list.bullet": "M9.5 6.5h10M9.5 12h10M9.5 17.5h10M5 6.5h.01M5 12h.01M5 17.5h.01",
   "stop": "M6.5 6.5h11v11h-11Z",
+  "mic": "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6",
+  "waveform": "M3.5 10.5v3M7 7.5v9M10.5 4v16M14 8v8M17.5 5.5v13M21 10v4",
   "rotate.right": "M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9M19.5 4v5h-5",
   "arrow.up.right.square": "M13.5 4.5h6v6M19.5 4.5 11 13M17.5 14v5.5h-13v-13H10",
   "ipad": "M4.5 3.5h15v17h-15ZM10.5 18h3",
@@ -143,6 +145,9 @@ const SOLID = {
   "person": "M12 2.8a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2ZM3.4 19.9c.7-4.3 4.2-6.6 8.6-6.6s7.9 2.3 8.6 6.6a1.1 1.1 0 0 1-1.1 1.3h-15a1.1 1.1 0 0 1-1.1-1.3Z",
   "person.crop.circle": "M12 2.3a9.7 9.7 0 1 1 0 19.4 9.7 9.7 0 0 1 0-19.4ZM12 6.6a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6ZM6.3 17.7c1.3 1.7 3.4 2.7 5.7 2.7s4.4-1 5.7-2.7c-1.2-1.7-3.3-2.8-5.7-2.8s-4.5 1.1-5.7 2.8Z",
   "bell": "M12 2.6a6.3 6.3 0 0 0-6.3 6.3v5.3l-1.9 2.6a.9.9 0 0 0 .7 1.4h15a.9.9 0 0 0 .7-1.4l-1.9-2.6V8.9A6.3 6.3 0 0 0 12 2.6ZM9.3 19.3a2.7 2.7 0 0 0 5.4 0Z",
+  "mic": "M12 2.5a3.3 3.3 0 0 0-3.3 3.3v6a3.3 3.3 0 0 0 6.6 0v-6A3.3 3.3 0 0 0 12 2.5ZM5.2 11a.8.8 0 0 1 1.6 0 5.2 5.2 0 0 0 10.4 0 .8.8 0 0 1 1.6 0 6.8 6.8 0 0 1-6 6.75v2.75h2.3a.8.8 0 0 1 0 1.6H8.9a.8.8 0 0 1 0-1.6h2.3v-2.75A6.8 6.8 0 0 1 5.2 11Z",
+  // the mark Sign in with Apple buttons carry (Image(systemName: "apple.logo")); our own drawing of it
+  "apple.logo": "M16.3 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.6-1.3-.1-2.5.8-3.1.8-.7 0-1.7-.7-2.7-.7-1.4 0-2.7.8-3.4 2.1-1.5 2.5-.4 6.3 1 8.3.7 1 1.5 2.1 2.6 2.1 1 0 1.4-.7 2.7-.7s1.6.7 2.7.6c1.1 0 1.8-1 2.5-2 .8-1.2 1.1-2.3 1.1-2.4 0 0-2.2-.8-2.2-3.3ZM14.3 6.2c.6-.7 1-1.6.9-2.6-.8 0-1.8.5-2.4 1.3-.5.6-1 1.6-.9 2.5.9.1 1.8-.5 2.4-1.2Z",
   "magnifyingglass": "M10.5 3a7.5 7.5 0 0 1 6 12l4.3 4.3a1.2 1.2 0 0 1-1.7 1.7L14.8 16.7A7.5 7.5 0 1 1 10.5 3Zm0 2.4a5.1 5.1 0 1 0 0 10.2 5.1 5.1 0 0 0 0-10.2Z",
 };
 let maskSeq = 0;
@@ -160,6 +165,7 @@ export function icon(name, { size = 24, weight = 1.8, fill = false } = {}) {
   if (base === "sparkles") fill = true; // SF Symbols draws these solid even without ".fill"
   if (!P[base] && !SOLID[base]) base = base.replace(/\.(circle|square|slash|badge\.[a-z]+)$/, "");
   if (!P[base] && !SOLID[base]) base = "app";
+  if (!P[base] && SOLID[base]) fill = true; // a solid-only symbol (apple.logo)
   const svg = el("svg", { viewBox: "0 0 24 24", width: size, height: size, "aria-hidden": "true" });
   if (!fill || base === "plus" || base === "minus" || base === "checkmark" || base.startsWith("chevron") || base.startsWith("arrow")) {
     svg.setAttribute("fill", "none");

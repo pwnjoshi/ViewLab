@@ -230,3 +230,5 @@
 .ios .sui-bg { place-items: center; overflow: visible; }
 .ios .sui-bg > .sui-zstack, .ios .sui-overlay > .sui-zstack { grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: visible; }
 .ios .sui-bg > .sui-zstack > *, .ios .sui-overlay > .sui-zstack > * { justify-self: center; align-self: center; }
+/* .foregroundStyle(…) colours a Label's icon too, not only its title */
+.ios .sui-fg .sui-label-icon { color: inherit; }

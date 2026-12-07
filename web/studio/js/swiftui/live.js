@@ -51,8 +51,10 @@ const INJECTED = /^@(Environment|EnvironmentObject|FocusState|Namespace|GestureS
 
 export class LiveSwiftUI {
   /** @param {HTMLElement} host  the element the phone is drawn in */
-  constructor(host, { onStatus = (/** @type {any} */ _s) => {}, onLog = (/** @type {string} */ _t) => {}, maxScale = 0.6, images = (/** @type {string} */ _n) => /** @type {string | null} */ (null) } = {}) {
+  constructor(host, { onStatus = (/** @type {any} */ _s) => {}, onLog = (/** @type {string} */ _t) => {}, maxScale = 0.6, images = (/** @type {string} */ _n) => /** @type {string | null} */ (null),
+    dark = /** @type {(() => boolean) | null} */ (null) } = {}) {
     this.host = host;
+    this.dark = dark; // the phone's appearance (light or dark), chosen in the Studio; null: the system's
     this.images = images; // Image("Name") → the project's Assets.xcassets image (a data URL), or null
     this.onStatus = onStatus;
     this.onLog = onLog;
@@ -263,6 +265,8 @@ export class LiveSwiftUI {
   render() {
     if (!this.api) return { ok: false };
     const keep = this.snapshot();
+    // the chosen appearance; a .preferredColorScheme in the app overrides it while drawing
+    if (this.dark) this.screen.classList.toggle("dark", !!this.dark());
     let taskError = null; // an error in onAppear / task / onChange stops the app, as on a phone
     for (let pass = 0; pass < 6; pass++) {
       this.appearNow = new Map();
@@ -1319,7 +1323,7 @@ export class LiveSwiftUI {
         }
         case "foregroundStyle": case "foregroundColor": {
           const c = colorOf(a0, this);
-          if (c) { cur.style.color = c; if (el.classList.contains("sui-shape") && cur === el) el.style.background = c; }
+          if (c) { cur.style.color = c; cur.classList.add("sui-fg"); if (el.classList.contains("sui-shape") && cur === el) el.style.background = c; }
           else if (a0 instanceof SView && /Gradient$/.test(a0.kind)) { cur.style.backgroundImage = gradientCss(a0, this); cur.classList.add("sui-gradient-text"); }
           break;
         }
@@ -1734,15 +1738,15 @@ function colorOf(v, live) {
   if (v === undefined || v === null || v === NIL) return null;
   if (v instanceof SView && v.kind === "Color") {
     const a0 = arg(v, null, 0);
-    if (typeof a0 === "string") return a0 === "AccentColor" ? "var(--tint)" : "var(--label)";
-    if (a0 instanceof SSym) return colorOf(a0, live);
     const r = num(arg(v, "red")), g = num(arg(v, "green")), b = num(arg(v, "blue"));
-    if (r !== null) return `rgba(${r * 255},${(g ?? 0) * 255},${(b ?? 0) * 255},${num(arg(v, "opacity")) ?? 1})`;
-    const hue = num(arg(v, "hue"));
-    if (hue !== null) return `hsl(${hue * 360} ${(num(arg(v, "saturation")) ?? 1) * 100}% ${(num(arg(v, "brightness")) ?? 1) * 50}%)`;
-    const white = num(arg(v, "white"));
-    if (white !== null) return `rgb(${white * 255},${white * 255},${white * 255})`;
-    let c = "var(--label)";
+    const hue = num(arg(v, "hue")), white = num(arg(v, "white"));
+    let c = typeof a0 === "string" ? (a0 === "AccentColor" ? "var(--tint)" : "var(--label)")
+      : a0 instanceof SSym ? colorOf(a0, live) ?? "var(--label)"
+      : r !== null ? `rgba(${r * 255},${(g ?? 0) * 255},${(b ?? 0) * 255},${num(arg(v, "opacity")) ?? 1})`
+      : hue !== null ? `hsl(${hue * 360} ${(num(arg(v, "saturation")) ?? 1) * 100}% ${(num(arg(v, "brightness")) ?? 1) * 50}%)`
+      : white !== null ? `rgb(${white * 255},${white * 255},${white * 255})`
+      : "var(--label)";
+    // .opacity(_:) on any colour (Color(red:green:blue:).opacity(0.5), a let constant's .opacity, …)
     for (const m of v.mods) if (m.name === "opacity") c = `color-mix(in srgb, ${c} ${(num(m.args[0]?.v) ?? 1) * 100}%, transparent)`;
     return c;
   }
