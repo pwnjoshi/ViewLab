@@ -212,3 +212,21 @@
 .ios .sui-button.sui-custom-style { display: flex; padding: 0; border: 0; background: none; color: inherit; font: inherit; min-height: 0; }
 .ios .sui-button.sui-custom-style > * { flex: 1; }
 .ios .sui-button.sui-custom-style:active { opacity: 0.78; }
+
+/* Image("Name") from the project's Assets.xcassets */
+.ios .sui-img { display: block; max-width: none; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.ios .sui-img-resizable { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.ios .sui-frame > .sui-img-resizable { flex: 1 1 auto; }
+/* the safe-area box gives way to a NavigationStack or TabView nested in full-screen stacks */
+.ios .sui-safe.full { inset: 0; }
+/* a view that fills the page (GeometryReader, a stack with a background) runs under the bar to the screen edges, as in
+   SwiftUI; its first ScrollView (or the view itself) takes the bar and home-indicator insets instead */
+.ios .sui-page-scroll.bleed { padding: 0; }
+.ios .sui-page-scroll.bleed > .sui-page-body { padding: 0; }
+.ios .sui-under-bar { padding-top: 104px; padding-bottom: 34px; }
+.ios.no-island .sui-under-bar { padding-top: 70px; }
+.ios .sui-safe.tabbed .sui-under-bar { padding-bottom: 0; }
+/* a background or overlay is sized by its view; anything larger is centred on it and spills out on all sides */
+.ios .sui-bg { place-items: center; overflow: visible; }
+.ios .sui-bg > .sui-zstack, .ios .sui-overlay > .sui-zstack { grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: visible; }
+.ios .sui-bg > .sui-zstack > *, .ios .sui-overlay > .sui-zstack > * { justify-self: center; align-self: center; }

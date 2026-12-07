@@ -1,6 +1,6 @@
 // SwiftUI source generation. Output targets Apple's SwiftUI (iOS 17+) so the files can be
 // dropped into an Xcode "App" project; the same subset is the goal for the WebUI runtime.
-import { CATALOG, swiftTypeName, swiftVarName, walk, screenById, minOSOf, versionLess, splitList, parseData, parseTree } from "./model.js";
+import { CATALOG, swiftTypeName, swiftVarName, walk, screenById, minOSOf, versionLess, splitList, parseData, parseTree, imageExt } from "./model.js";
 
 const q = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "")}"`;
 const hexToSwift = (hex) => {
@@ -91,6 +91,12 @@ function assetCatalog(project, app) {
     [`${dir}/Contents.json`]: json({ info }),
     [`${dir}/AccentColor.colorset/Contents.json`]: json({ colors: [{ color: { "color-space": "srgb", components: { red: c(0), green: c(1), blue: c(2), alpha: "1.000" } }, idiom: "universal" }], info }),
     [`${dir}/AppIcon.appiconset/Contents.json`]: json({ images: [{ idiom: "universal", platform: "ios", size: "1024x1024" }], info }),
+    // image sets (the image files themselves are binary: the .zip export adds them)
+    ...Object.fromEntries(Object.entries(project.images ?? {}).map(([n, data]) => {
+      const ext = imageExt(data);
+      return [`${dir}/${n}.imageset/Contents.json`, json({ images: [{ filename: `${n}.${ext}`, idiom: "universal" }], info,
+        ...(ext === "svg" ? { properties: { "preserves-vector-representation": true } } : {}) })];
+    })),
   };
 }
 

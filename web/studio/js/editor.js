@@ -1,6 +1,6 @@
 // The project editor: screens + outline + library | canvas / code | inspector.
 import { h, icon } from "./icons.js";
-import { isUserFileKey } from "./model.js";
+import { isUserFileKey, isImageName, isImageData, imageExt, MAX_IMAGE_BYTES, MAX_IMAGES } from "./model.js";
 import { CATALOG, GROUPS, customViewName, versionLess, DEVICES, clone, findComponent, makeComponent, makeScreen, screenById, swiftTypeName, uid, walk } from "./model.js";
 import { History } from "./store.js";
 import { Preview, PreviewGroup } from "./render.js";
@@ -350,6 +350,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     liveHost = host;
     liveApp = new LiveSwiftUI(host, {
       maxScale: 1,
+      images: (n) => P().images?.[n] ?? null,
       onStatus: (s) => {
         if (!code) return;
         code.status(s.ok ? "app" : "apperr");
@@ -845,13 +846,74 @@ export function openEditor(app, project, { autorun = false } = {}) {
     drawFileNav();
     if (isAssets) drawAssets(main); else drawDiff(main, st.codeFile.slice(6));
   }
+  // ---------- Image sets: Image("Name") in the app draws these (PNG, JPEG, GIF, WebP or SVG) ----------
+  const imageNameFrom = (file) => {
+    const base = file.name.replace(/\.[^.]+$/, "").replace(/@[123]x$/i, "").replace(/[^A-Za-z0-9_-]+/g, "");
+    return isImageName(base) ? base : isImageName("Image" + base) ? "Image" + base : "Image";
+  };
+  const readAsDataUrl = (file) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(file); });
+  /** Adds image files to Assets.xcassets; a file with an existing name replaces that image, as in Xcode. */
+  async function addImages(files, main, replaceName = null) {
+    const added = {};
+    for (const file of files) {
+      if (file.size > MAX_IMAGE_BYTES) { toast(`${file.name}: larger than 2 MB`); continue; }
+      let data;
+      try { data = await readAsDataUrl(file); } catch { toast(`${file.name}: could not be read`); continue; }
+      if (!isImageData(data)) { toast(`${file.name}: use PNG, JPEG, GIF, WebP or SVG`); continue; }
+      added[replaceName ?? imageNameFrom(file)] = data;
+    }
+    const names = Object.keys(added);
+    if (!names.length) return;
+    if (Object.keys({ ...(P().images ?? {}), ...added }).length > MAX_IMAGES) { toast(`A project holds up to ${MAX_IMAGES} images`); return; }
+    edit((p) => { p.images = { ...(p.images ?? {}), ...added }; }, "images");
+    st.asset = "img:" + names[0];
+    toast(names.length === 1 ? `Added ${names[0]}` : `Added ${names.length} images`);
+    reloadLiveApp(false);
+    drawAssets(main);
+  }
+  function pickImages(main, replaceName = null) {
+    const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg", multiple: !replaceName, style: { display: "none" } });
+    input.addEventListener("change", () => { addImages([...(input.files ?? [])], main, replaceName); input.remove(); });
+    document.body.append(input);
+    input.click();
+  }
+
   function drawAssets(main) {
     st.asset ??= "AccentColor";
     const p = P();
-    const list = h("div", { class: "asset-list" }, [["AccentColor", "paintpalette"], ["AppIcon", "app"]].map(([n, ic]) =>
-      h("button", { "aria-pressed": String(st.asset === n), onclick: () => { st.asset = n; drawAssets(main); } }, icon(ic), h("span", { text: n }))));
+    const images = Object.keys(p.images ?? {}).sort((a, b) => a.localeCompare(b));
+    if (st.asset.startsWith("img:") && !images.includes(st.asset.slice(4))) st.asset = "AccentColor";
+    const list = h("div", { class: "asset-list" },
+      ...[["AccentColor", "paintpalette"], ["AppIcon", "app"]].map(([n, ic]) =>
+        h("button", { "aria-pressed": String(st.asset === n), onclick: () => { st.asset = n; drawAssets(main); } }, icon(ic), h("span", { text: n }))),
+      ...images.map((n) => h("button", { "aria-pressed": String(st.asset === "img:" + n), title: n, onclick: () => { st.asset = "img:" + n; drawAssets(main); } },
+        h("img", { class: "asset-thumb", src: p.images[n], alt: "" }), h("span", { text: n }))),
+      h("button", { class: "asset-add", onclick: () => pickImages(main) }, icon("plus"), h("span", { text: "Add Images…" })));
     let detail;
-    if (st.asset === "AccentColor") {
+    if (st.asset.startsWith("img:")) {
+      const n = st.asset.slice(4), data = p.images[n];
+      const nameIn = h("input", { class: "asset-name", value: n, "aria-label": "Image set name", spellcheck: "false" });
+      nameIn.addEventListener("change", () => {
+        const to = nameIn.value.trim();
+        if (to === n) return;
+        if (!isImageName(to)) { toast("Use letters, digits, _ or -, starting with a letter"); nameIn.value = n; return; }
+        if (p.images[to]) { toast(`There is already an image named ${to}`); nameIn.value = n; return; }
+        edit((proj) => { const next = {}; for (const [k, v] of Object.entries(proj.images ?? {})) next[k === n ? to : k] = v; proj.images = next; }, "images");
+        st.asset = "img:" + to; reloadLiveApp(false); drawAssets(main);
+      });
+      const kb = Math.max(1, Math.round((data.length * 3) / 4 / 1024)), ext = imageExt(data);
+      detail = h("div", { class: "asset-detail" }, h("h3", { text: n }),
+        h("p", { class: "sub", text: `Image Set · Universal · ${ext.toUpperCase()}${ext === "svg" ? " (vector, any size)" : ""} · ${kb} KB` }),
+        h("div", { class: "asset-preview" }, h("img", { src: data, alt: n })),
+        h("label", { class: "asset-row" }, h("span", { text: "Name" }), nameIn),
+        h("div", { class: "asset-row" }, h("span", { text: "In code" }), h("code", { text: `Image("${n}")` })),
+        h("div", { class: "asset-actions" },
+          h("button", { class: "btn btn-sm", onclick: () => pickImages(main, n) }, icon("arrow.triangle.2.circlepath"), "Replace…"),
+          h("button", { class: "btn btn-sm danger", onclick: () => {
+            edit((proj) => { const next = { ...(proj.images ?? {}) }; delete next[n]; if (Object.keys(next).length) proj.images = next; else delete proj.images; }, "images");
+            st.asset = "AccentColor"; toast(`Deleted ${n}`); reloadLiveApp(false); drawAssets(main);
+          } }, icon("trash"), "Delete")));
+    } else if (st.asset === "AccentColor") {
       const color = h("input", { type: "color", value: p.accent, "aria-label": "Accent colour" });
       color.addEventListener("change", () => { edit((proj) => { proj.accent = color.value; proj.icon.color = color.value; }, "app.accent", { rerender: true }); drawAssets(main); });
       detail = h("div", { class: "asset-detail" }, h("h3", { text: "AccentColor" }), h("p", { class: "sub", text: "Color Set · Universal. Used by .tint and .accentColor across the app." }),
@@ -866,7 +928,11 @@ export function openEditor(app, project, { autorun = false } = {}) {
         h("label", { class: "asset-row" }, h("span", { text: "Symbol" }), symbolPickerButton(p.icon.symbol, (v) => { edit((proj) => { proj.icon.symbol = v; }, "app.icon", { rerender: true }); drawAssets(main); })),
         h("label", { class: "asset-row" }, h("span", { text: "Background" }), bg));
     }
-    main.replaceChildren(h("div", { class: "assets" }, list, detail));
+    const box = h("div", { class: "assets" }, list, detail);
+    box.addEventListener("dragover", (e) => { e.preventDefault(); box.classList.add("drop"); });
+    box.addEventListener("dragleave", () => box.classList.remove("drop"));
+    box.addEventListener("drop", (e) => { e.preventDefault(); box.classList.remove("drop"); addImages([...(e.dataTransfer?.files ?? [])], main); });
+    main.replaceChildren(box);
   }
 
   // ---------- Source Control: commits kept in this browser, changes and diffs ----------

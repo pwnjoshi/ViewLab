@@ -30,10 +30,16 @@ const VALUE_TYPES = new Set(["Font", "Angle", "UUID", "Animation", "EdgeInsets",
   "ColorScheme", "Axis", "Text.Case", "DateComponents", "TimeInterval", "PersistentIdentifier", "CharacterSet", "Measurement"]);
 const COLORS = { red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", mint: "#00c7be", teal: "#30b0c7", cyan: "#32ade6",
   blue: "#007aff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e", gray: "#8e8e93", grey: "#8e8e93", black: "#000",
-  white: "#fff", clear: "transparent", primary: "var(--label)", secondary: "var(--label-2)", tertiary: "var(--label-3)", quaternary: "var(--label-3)",
-  accentColor: "var(--tint)", accent: "var(--tint)", systemBackground: "var(--bg-plain)", secondarySystemBackground: "var(--bg-grouped)",
+  white: "#fff", clear: "transparent", primary: "var(--label)", secondary: "var(--label-2)", tertiary: "var(--label-3)",
+  accentColor: "var(--tint)", accent: "var(--tint)", systemBackground: "var(--bg-plain)", secondarySystemBackground: "var(--bg-2)", tertiarySystemBackground: "var(--bg-3)",
+  tertiarySystemGroupedBackground: "var(--bg-grouped-3)", systemFill: "var(--sys-fill)", secondarySystemFill: "var(--sys-fill-2)",
+  tertiarySystemFill: "var(--sys-fill-3)", quaternarySystemFill: "var(--sys-fill-4)", tertiaryLabel: "var(--label-3)",
+  quaternaryLabel: "var(--label-4)", placeholderText: "var(--label-3)", opaqueSeparator: "var(--opaque-sep)",
+  systemBlue: "#007aff", systemRed: "#ff3b30", systemGreen: "#34c759", systemOrange: "#ff9500", systemIndigo: "#5856d6",
+  systemPink: "#ff2d55", systemPurple: "#af52de", systemTeal: "#30b0c7", systemYellow: "#ffcc00", systemMint: "#00c7be",
+  systemCyan: "#32ade6", systemBrown: "#a2845e", quaternary: "var(--label-4)",
   systemGroupedBackground: "var(--bg-grouped)", secondarySystemGroupedBackground: "var(--bg-cell)", background: "var(--bg-plain)",
-  systemGray: "#8e8e93", systemGray2: "#aeaeb2", systemGray3: "#c7c7cc", systemGray4: "#d1d1d6", systemGray5: "#e5e5ea", systemGray6: "#f2f2f7",
+  systemGray: "#8e8e93", systemGray2: "var(--gray2)", systemGray3: "var(--gray3)", systemGray4: "var(--gray4)", systemGray5: "var(--gray5)", systemGray6: "var(--gray6)",
   label: "var(--label)", secondaryLabel: "var(--label-2)", separator: "var(--sep)" };
 const FONTS = { largeTitle: [34, 400, 41], title: [28, 400, 34], title2: [22, 400, 28], title3: [20, 400, 25], headline: [17, 600, 22],
   body: [17, 400, 22], callout: [16, 400, 21], subheadline: [15, 400, 20], footnote: [13, 400, 18], caption: [12, 400, 16], caption2: [11, 400, 13] };
@@ -45,8 +51,9 @@ const INJECTED = /^@(Environment|EnvironmentObject|FocusState|Namespace|GestureS
 
 export class LiveSwiftUI {
   /** @param {HTMLElement} host  the element the phone is drawn in */
-  constructor(host, { onStatus = (/** @type {any} */ _s) => {}, onLog = (/** @type {string} */ _t) => {}, maxScale = 0.6 } = {}) {
+  constructor(host, { onStatus = (/** @type {any} */ _s) => {}, onLog = (/** @type {string} */ _t) => {}, maxScale = 0.6, images = (/** @type {string} */ _n) => /** @type {string | null} */ (null) } = {}) {
     this.host = host;
+    this.images = images; // Image("Name") → the project's Assets.xcassets image (a data URL), or null
     this.onStatus = onStatus;
     this.onLog = onLog;
     this.pv = new Preview(host, makeProject({ name: "Live", template: "blank" }), { mode: "interact", maxScale });
@@ -216,8 +223,8 @@ export class LiveSwiftUI {
         }
         if (v instanceof SSym) {
           if (v.path[0] === "Date" && v.t !== undefined) return dateMember(v, name);
-          if (v.path[0] === "__insets") return { top: 59, bottom: 34 }[name] ?? 0; // an iPhone with a Dynamic Island
-          if (v.path[0] === "__geo" && name === "safeAreaInsets") return new SSym(["__insets"]);
+          if (v.path[0] === "__insets") return { top: v.top ?? 59, bottom: 34 }[name] ?? 0; // an iPhone with a Dynamic Island
+          if (v.path[0] === "__geo" && name === "safeAreaInsets") { const ins = new SSym(["__insets"]); ins.top = v.top; return ins; }
           if (v.path[0] === "__geo") return name === "size" ? geoSize(v.w, v.h) : name === "width" ? v.w : name === "height" ? v.h : 0;
           const s = v.args ? new SSym([name]) : new SSym([...v.path, name]);
           if (v.args || (v.path[0] && /^[a-z]/.test(name) && v.base)) s.base = v;
@@ -415,7 +422,10 @@ export class LiveSwiftUI {
     const box = h("div", { class: "sui-safe" });
     const els = kids.map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.${i}`, axis: "z" }));
     const full = els.some((e) => e.classList.contains("sui-fullscreen"));
+    // a NavigationStack or TabView reached through stacks that fill the screen (a ZStack with a launch overlay, say) also fills it
+    const leadsFull = (e) => e.classList.contains("sui-fullscreen") || (e.classList.contains("sui-grow-both") && [...e.children].some(leadsFull));
     if (full) root.append(...els);
+    else if (els.some(leadsFull)) { box.classList.add("full"); box.append(...els); root.append(box); }
     else { box.append(...els); root.append(box); }
     return root;
   }
@@ -550,7 +560,10 @@ export class LiveSwiftUI {
       case "LazyVGrid": case "LazyHGrid": case "Grid": return this.grid(v, ctx);
       case "GridRow": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "h");
       case "GeometryReader": {
-        const geo = new SSym(["__geo"]); geo.w = 361; geo.h = 600;
+        // the screen's size less its safe area; in a NavigationStack page the bar (44 pt) is part of the top inset
+        const sw = this.screen?.clientWidth || 393, sh = this.screen?.clientHeight || 852;
+        const top = this.screen?.classList.contains("no-island") ? 20 : 59, bar = ctx.page && !ctx.page.hidden ? 44 : 0;
+        const geo = new SSym(["__geo"]); geo.w = sw; geo.h = sh - top - bar - 34; geo.top = top + bar;
         const el = this.stackOf(this.flat(this.builder(closure(null), [geo])), ctx, "z", new SSym(["topLeading"]));
         el.classList.add("sui-grow-both");
         return el;
@@ -642,6 +655,16 @@ export class LiveSwiftUI {
     const sys = arg(v, "systemName");
     if (sys !== undefined) return h("span", { class: "sui-icon" }, sfIcon(str(sys, this)));
     const name = str(arg(v, null, 0), this);
+    const url = this.images(name);
+    if (url) {
+      // an image from the project's asset catalog: resizable fills its frame (scaledToFit / scaledToFill keep its shape)
+      const resizable = v.mods?.some((m) => m.name === "resizable");
+      const fill = v.mods?.some((m) => m.name === "scaledToFill" || (m.name === "aspectRatio" && m.args.some((x) => symName(x.v) === "fill")));
+      const fit = v.mods?.some((m) => m.name === "scaledToFit" || m.name === "aspectRatio");
+      const img = h("img", { class: `sui-img${resizable ? " sui-img-resizable" : ""}`, src: url, alt: "", draggable: "false" });
+      if (resizable) img.style.objectFit = fill ? "cover" : fit ? "contain" : "fill";
+      return img;
+    }
     // artwork from the asset catalog (resizable, sized by a frame) isn't in the browser: keep its space, draw nothing
     if (v.mods?.some((m) => m.name === "resizable")) return h("span", { class: "sui-image sui-image-missing", title: `Image "${name}" (not in this preview)` });
     return h("span", { class: "sui-image", title: name }, sfIcon("photo", 28), h("small", { text: name }));
@@ -1104,6 +1127,11 @@ export class LiveSwiftUI {
     const principal = page.toolbar.find((t) => t.placement === "principal");
     navbar.append(left, principal ? h("div", { class: "nav-title" }, principal.el) : h("div", { class: "nav-title", text: page.title ?? "" }), right);
     const scroll = h("div", { class: "scroll sui-page-scroll", "data-sk": `${nav.key}~${i}` });
+    // one view that fills the page and no title or search: it runs under the (empty) bar, as a full-screen design does
+    if (!isList && !large && !page.search && els.length === 1 && els[0].classList.contains("sui-grow-both")) {
+      scroll.classList.add("bleed");
+      (els[0].querySelector(".sui-scroll.y") ?? els[0]).classList.add("sui-under-bar");
+    }
     if (large) scroll.append(h("div", { class: "large-title", text: page.title }));
     if (page.search) scroll.append(page.search);
     const body = h("div", { class: `sui-page-body${isList ? " list" : ""}` }, ...els);
@@ -1347,7 +1375,7 @@ export class LiveSwiftUI {
           if (el.classList.contains("sui-icon")) cur.classList.add("sui-icon-fit");
           break;
         }
-        case "resizable": if (el.classList.contains("sui-icon")) el.classList.add("sui-resizable"); break;
+        case "resizable": if (el.classList.contains("sui-icon")) el.classList.add("sui-resizable"); break; // project images read it in image()
         case "imageScale": cur.style.fontSize = { small: "0.8em", medium: "1em", large: "1.3em" }[symName(a0)] ?? ""; break;
         case "symbolRenderingMode": case "symbolVariant": case "renderingMode": break;
         case "tag": cur.__tag = a0; break;

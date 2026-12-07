@@ -3,6 +3,7 @@
 // Add a case whenever a SwiftUI feature is fixed or added.
 import { test, expect } from "@playwright/test";
 import { watchErrors } from "./helpers.js";
+import { readFileSync } from "node:fs";
 
 /** @type {{ name: string, code: string, steps?: any[], see: string[], notSee?: string[], error?: string }[]} */
 const CASES = [
@@ -446,5 +447,34 @@ test("every lesson's live previews start without an error", async ({ page }) => 
     await expect(page.locator(".lr-pv-status.err")).toHaveCount(0);
   }
   expect(total).toBeGreaterThan(50);
+  expect(errors).toEqual([]);
+});
+
+test("image sets: Image(\"Name\") draws the project's image, the catalog lists it and the source export has it", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" fill="red"/></svg>';
+  const json = await page.evaluate(async (svg) => {
+    const { makeProject, validateProject } = await import("/studio/js/model.js");
+    const p = makeProject({ name: "Pictures", organization: "com.example", accent: "#4D40E0", symbol: "photo", template: "app" });
+    p.files = { "@content": 'import SwiftUI\n\nstruct ContentView: View {\n    var body: some View {\n        VStack {\n            Image("RedDot").resizable().scaledToFit().frame(width: 80)\n            Text("Pictures ready")\n        }\n    }\n}\n' };
+    p.images = { RedDot: "data:image/svg+xml;base64," + btoa(svg), "bad name": "data:image/png;base64,AAAA" };
+    return JSON.stringify(validateProject(JSON.parse(JSON.stringify(p))));
+  }, svg);
+  expect(Object.keys(JSON.parse(json).images)).toEqual(["RedDot"]); // invalid names are dropped on load
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import" }).first().click();
+  await (await chooser).setFiles({ name: "Pictures.webui", mimeType: "application/json", buffer: Buffer.from(json) });
+  await page.getByText("Pictures", { exact: true }).first().click();
+  const stage = page.locator(".code-stage");
+  await expect(stage).toContainText("Pictures ready");
+  await expect(stage.locator("img.sui-img")).toHaveCount(1);
+  await page.locator(".nav-tree").getByText("Assets.xcassets").click();
+  await expect(page.locator(".asset-list")).toContainText("RedDot");
+  const dl = page.waitForEvent("download");
+  await page.evaluate(async (json) => (await import("/studio/js/share.js")).exportSource(JSON.parse(json)), json);
+  const bytes = readFileSync(await (await dl).path());
+  expect(bytes.includes(Buffer.from("Assets.xcassets/RedDot.imageset/RedDot.svg"))).toBe(true);
+  expect(bytes.includes(Buffer.from("Assets.xcassets/RedDot.imageset/Contents.json"))).toBe(true);
   expect(errors).toEqual([]);
 });

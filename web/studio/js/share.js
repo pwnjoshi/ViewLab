@@ -1,6 +1,6 @@
 // Import / export, share links and "Run on iPhone".
 import { h, icon } from "./icons.js";
-import { swiftTypeName, validateProject } from "./model.js";
+import { swiftTypeName, validateProject, imageExt } from "./model.js";
 import { generate } from "./codegen.js";
 import { zip, download } from "./zip.js";
 import { sheet, toast } from "./ui.js";
@@ -14,7 +14,13 @@ export function exportProjectFile(p) {
 }
 
 export function exportSource(p) {
-  const files = generate(p);
+  /** @type {Record<string, string | Uint8Array>} */
+  const files = /** @type {any} */ (generate(p));
+  // the image file of each image set, next to the Contents.json that codegen wrote
+  for (const [n, data] of Object.entries(p.images ?? {})) {
+    const json = Object.keys(files).find((k) => k.endsWith(`Assets.xcassets/${n}.imageset/Contents.json`));
+    if (json) files[json.replace(/Contents\.json$/, `${n}.${imageExt(data)}`)] = Uint8Array.from(atob(data.split(",")[1]), (c) => c.charCodeAt(0));
+  }
   files[`${fileBase(p)}.webui`] = stripRuntime(p);
   download(zip(files), `${fileBase(p)}-SwiftUI.zip`);
   toast("SwiftUI source exported");

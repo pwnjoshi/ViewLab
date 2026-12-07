@@ -65,6 +65,7 @@ export class SSym {
     /** @type {number | undefined} a Date's time */ this.t = undefined;
     /** @type {number | undefined} */ this.w = undefined;
     /** @type {number | undefined} */ this.h = undefined;
+    /** @type {number | undefined} a GeometryProxy's top safe-area inset */ this.top = undefined;
   }
 }
 export const isUI = (v) => v instanceof SView || v instanceof SSym || v instanceof SBox;

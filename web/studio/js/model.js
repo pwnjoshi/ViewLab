@@ -484,9 +484,25 @@ export function validateProject(raw) {
     }
     if (Object.keys(files).length) p.files = files;
   }
+  // Image sets in Assets.xcassets: name → data URL (PNG, JPEG, GIF, WebP or SVG)
+  if (raw.images && typeof raw.images === "object") {
+    const images = {};
+    let total = 0;
+    for (const [k, v] of Object.entries(raw.images).slice(0, MAX_IMAGES)) {
+      if (isImageName(k) && isImageData(v) && v.length <= MAX_IMAGE_BYTES && (total += v.length) <= MAX_IMAGES_TOTAL) images[k] = v;
+    }
+    if (Object.keys(images).length) p.images = images;
+  }
   if (p.navigation === "tabs" && !p.tabs.length) p.navigation = "stack";
   return p;
 }
+
+export const MAX_IMAGES = 100, MAX_IMAGE_BYTES = 2_000_000, MAX_IMAGES_TOTAL = 8_000_000;
+/** An image set name as Xcode allows it and Image("…") can use: letters, digits, _ and -. */
+export function isImageName(k) { return typeof k === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(k); }
+export function isImageData(v) { return typeof v === "string" && /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(v); }
+/** File extension for an image data URL. */
+export function imageExt(v) { const t = /^data:image\/([a-z+]+);/.exec(v)?.[1] ?? "png"; return t === "svg+xml" ? "svg" : t === "jpeg" ? "jpg" : t; }
 
 /** Keys allowed in project.files: the three generated files, or Folder/Name.swift / Name.swift. */
 export function isUserFileKey(k) {

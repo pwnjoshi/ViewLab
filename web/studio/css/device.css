@@ -55,6 +55,11 @@
   --label: #000; --label-2: rgba(60, 60, 67, 0.6); --label-3: rgba(60, 60, 67, 0.3);
   --bg-grouped: #f2f2f7; --bg-cell: #fff; --bg-plain: #fff; --sep: rgba(60, 60, 67, 0.18);
   --fill-ios: rgba(120, 120, 128, 0.16); --fill-ios-2: rgba(120, 120, 128, 0.08);
+  /* UIKit dynamic system colours, light values (Color(.secondarySystemFill) and friends) */
+  --label-4: rgba(60, 60, 67, 0.18); --sys-fill: rgba(120, 120, 128, 0.2); --sys-fill-2: rgba(120, 120, 128, 0.16);
+  --sys-fill-3: rgba(118, 118, 128, 0.12); --sys-fill-4: rgba(116, 116, 128, 0.08);
+  --bg-2: #f2f2f7; --bg-3: #fff; --bg-grouped-3: #f2f2f7; --opaque-sep: #c6c6c8;
+  --gray2: #aeaeb2; --gray3: #c7c7cc; --gray4: #d1d1d6; --gray5: #e5e5ea; --gray6: #f2f2f7;
   /* Liquid Glass material */
   --lg-bg: rgba(255, 255, 255, 0.52); --lg-edge: rgba(255, 255, 255, 0.85); --lg-spec: rgba(255, 255, 255, 1);
   --lg-low: rgba(255, 255, 255, 0.35); --lg-shade: rgba(20, 30, 60, 0.12); --lg-sheen: 0.55;
@@ -69,6 +74,10 @@
   --label: #fff; --label-2: rgba(235, 235, 245, 0.6); --label-3: rgba(235, 235, 245, 0.3);
   --bg-grouped: #000; --bg-cell: #1c1c1e; --bg-plain: #000; --sep: rgba(84, 84, 88, 0.55);
   --fill-ios: rgba(120, 120, 128, 0.32); --fill-ios-2: rgba(120, 120, 128, 0.18);
+  --label-4: rgba(235, 235, 245, 0.16); --sys-fill: rgba(120, 120, 128, 0.36); --sys-fill-2: rgba(120, 120, 128, 0.32);
+  --sys-fill-3: rgba(118, 118, 128, 0.24); --sys-fill-4: rgba(118, 118, 128, 0.18);
+  --bg-2: #1c1c1e; --bg-3: #2c2c2e; --bg-grouped-3: #2c2c2e; --opaque-sep: #38383a;
+  --gray2: #636366; --gray3: #48484a; --gray4: #3a3a3c; --gray5: #2c2c2e; --gray6: #1c1c1e;
   --lg-bg: rgba(48, 48, 52, 0.46); --lg-edge: rgba(255, 255, 255, 0.16); --lg-spec: rgba(255, 255, 255, 0.5);
   --lg-low: rgba(255, 255, 255, 0.1); --lg-shade: rgba(0, 0, 0, 0.45); --lg-sheen: 0.22;
   --lg-pill: rgba(255, 255, 255, 0.13);
