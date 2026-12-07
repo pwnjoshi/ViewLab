@@ -96,7 +96,7 @@ export class LiveSwiftUI {
     const app = defs.find((d) => d.protocols?.includes("App"));
     if (app) {
       const r = api.run(() => api.getMember(api.construct(new SType(app), []), "body"));
-      if (!r.error) return { v: r.v };
+      return r.error ? { error: r.error } : { v: r.v }; // the app starts from @main, as on a phone: its errors are the app's
     }
     const views = defs.filter((d) => this.isViewDef(d)).sort((a, b) => (a.node.line ?? 0) - (b.node.line ?? 0));
     // the screen to show: ContentView, else a view no other view uses (the top of the tree), else any view
@@ -181,11 +181,27 @@ export class LiveSwiftUI {
         return undefined;
       },
       sym: (name) => new SSym([name]),
+      // `await Task.sleep(…)`: the rest of the task runs after the wait, then the app redraws
+      later: (ms, fn) => {
+        const api = self.api;
+        setTimeout(() => {
+          if (self.api !== api) return; // the code was edited and reloaded meanwhile
+          if (!self.exec({ __run: fn })) { self.showError(self.error); return; }
+          self.render();
+        }, Math.min(10_000, Math.max(0, ms)));
+      },
+      durationMs: (v) => {
+        if (!(v instanceof SSym)) return 0;
+        const n = Number(v.args?.[0]?.v ?? 0);
+        const unit = v.path[v.path.length - 1];
+        return n * ({ seconds: 1000, milliseconds: 1, microseconds: 0.001, nanoseconds: 1e-6 }[unit] ?? 0);
+      },
       group: (items) => { const g = new SView("__group"); g.items = items; return g; },
       objectBox: (obj) => new SBox(() => obj, () => {}, "object"),
       injected: (node) => !node.init && (node.mods ?? []).some((m) => INJECTED.test(m)),
       isViewDef: (d) => self.isViewDef(d),
       member(v, name) {
+        if (v instanceof SView && v.kind === "__config") return name === "isPressed" ? false : (v.args.find((a) => a.label === name)?.v ?? NIL);
         if (v instanceof SView) {
           return new SBuiltin(name, (args) => new SView(v.kind, v.args, [...v.mods, { name, args: args.map((a) => ({ label: a.label ?? null, v: a.v })) }]));
         }
@@ -200,6 +216,8 @@ export class LiveSwiftUI {
         }
         if (v instanceof SSym) {
           if (v.path[0] === "Date" && v.t !== undefined) return dateMember(v, name);
+          if (v.path[0] === "__insets") return { top: 59, bottom: 34 }[name] ?? 0; // an iPhone with a Dynamic Island
+          if (v.path[0] === "__geo" && name === "safeAreaInsets") return new SSym(["__insets"]);
           if (v.path[0] === "__geo") return name === "size" ? geoSize(v.w, v.h) : name === "width" ? v.w : name === "height" ? v.h : 0;
           const s = v.args ? new SSym([name]) : new SSym([...v.path, name]);
           if (v.args || (v.path[0] && /^[a-z]/.test(name) && v.base)) s.base = v;
@@ -238,6 +256,7 @@ export class LiveSwiftUI {
   render() {
     if (!this.api) return { ok: false };
     const keep = this.snapshot();
+    let taskError = null; // an error in onAppear / task / onChange stops the app, as on a phone
     for (let pass = 0; pass < 6; pass++) {
       this.appearNow = new Map();
       this.pending = [];
@@ -254,8 +273,10 @@ export class LiveSwiftUI {
       this.appeared = this.appearNow;
       if (!this.pending.length) break;
       // onAppear / task / onChange ran: draw again with what they changed
-      for (const f of this.pending) f();
+      for (const f of this.pending) { f(); if (this.error && !taskError) taskError = this.error; }
+      if (taskError) break;
     }
+    if (taskError) { this.showError(taskError); return { ok: false, error: taskError }; }
     this.restore(keep);
     this.flushLog();
     if (this.error) { this.onStatus({ ok: false, error: this.error }); return { ok: false, error: this.error }; }
@@ -269,7 +290,7 @@ export class LiveSwiftUI {
 
   /** Runs interpreter code from an event; returns false on error (shown in the status line). */
   exec(f, args = []) {
-    const r = this.api.run(() => this.api.call(f, args));
+    const r = this.api.run(() => f.__run ? f.__run() : this.api.call(f, args));
     if (r.error) { this.error = r.error; this.onStatus({ ok: false, error: r.error }); return false; }
     return true;
   }
@@ -344,7 +365,9 @@ export class LiveSwiftUI {
         const key = `${path}#${s.name}`;
         if (!this.store.has(key)) this.store.set(key, { v: raw });
         const cell = this.store.get(key);
-        v.fields.set(s.name, new SBox(() => cell.v, (nv) => { cell.v = nv; }));
+        // an optional @State keeps its Optional wrapper when a plain value is assigned (`status = "Saved"`, then `if let status`)
+        const opt = s.type?.k === "opt" || raw === NIL || raw instanceof SOpt;
+        v.fields.set(s.name, new SBox(() => cell.v, (nv) => { cell.v = opt && nv !== NIL && !(nv instanceof SOpt) ? new SOpt(nv) : nv; }));
       } else if (mods.includes("@FocusState")) {
         const key = `${path}#${s.name}`;
         if (!this.store.has(key)) this.store.set(key, { v: s.type?.k === "opt" ? NIL : false });
@@ -365,6 +388,9 @@ export class LiveSwiftUI {
         else if (/colorScheme$/.test(a)) val = new SSym([this.screen.classList.contains("dark") ? "dark" : "light"]);
         else if (/horizontalSizeClass|verticalSizeClass/.test(a)) val = new SSym(["compact"]);
         else if (/isPresented$/.test(a)) val = !!ctx.dismiss;
+        else if (/isEnabled$/.test(a)) val = !ctx.disabled;
+        else if (/accessibility(ReduceMotion|ReduceTransparency|DifferentiateWithoutColor|InvertColors|VoiceOverEnabled)$|isSearching$|editMode$/.test(a)) val = false;
+        else if (/(timeZone|calendar|locale)$/.test(a)) val = new SSym(["current"]);
         else {
           const type = a.replace(/\.self$/, "") || (s.type?.k === "name" ? s.type.name : "");
           val = ctx.env.get(type) ?? NIL;
@@ -429,7 +455,7 @@ export class LiveSwiftUI {
       } else if (m.name === "disabled") c = { ...c, disabled: c.disabled || truthy(m.args[0]?.v) };
       else if (m.name === "tint" || m.name === "accentColor") c = { ...c, tint: colorOf(m.args[0]?.v, this) };
       else if (m.name === "navigationDestination") this.registerDestination(m, c);
-      else if (m.name === "buttonStyle") c = { ...c, buttonStyle: symName(m.args[0]?.v) };
+      else if (m.name === "buttonStyle") { const bs = m.args[0]?.v; c = (bs instanceof SStruct || bs instanceof SObject) ? { ...c, buttonStyle: "custom", customStyle: bs } : { ...c, buttonStyle: symName(bs), customStyle: null }; }
       else if (m.name === "pickerStyle") c = { ...c, pickerStyle: symName(m.args[0]?.v) };
       else if (m.name === "textFieldStyle") c = { ...c, fieldStyle: symName(m.args[0]?.v) };
       else if (m.name === "labelsHidden") c = { ...c, labelsHidden: true };
@@ -455,9 +481,9 @@ export class LiveSwiftUI {
         if (ctx.labelStyle === "titleOnly") return h("span", { class: "sui-hstack", style: { gap: "8px" } }, ...title);
         return h("span", { class: "sui-label" }, ic, ...title);
       }
-      case "VStack": case "LazyVStack": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "v", a("alignment"), a("spacing"));
-      case "HStack": case "LazyHStack": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "h", a("alignment"), a("spacing"));
-      case "ZStack": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "z", a("alignment"), null);
+      case "VStack": case "LazyVStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v", a("alignment"), a("spacing"));
+      case "HStack": case "LazyHStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "h", a("alignment"), a("spacing"));
+      case "ZStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "z", a("alignment"), null);
       case "Group": return this.stackOf(this.flat(this.builder(closure(null))), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group");
       case "Spacer": { const min = num(a("minLength")); const el = h("div", { class: "sui-spacer" }); if (min !== null) el.style.setProperty("--min", `${min}px`); return el; }
       case "Divider": return h("div", { class: "sui-divider" });
@@ -472,7 +498,7 @@ export class LiveSwiftUI {
       case "ScrollView": return this.scrollView(v, ctx);
       case "List": case "Form": return this.list(v, ctx);
       case "Section": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v");
-      case "ForEach": return this.stackOf(this.forEach(v, ctx).map((x) => x.el), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group", true);
+      case "ForEach": return this.stackOf(this.forEach(v, ctx).map((x) => x.el), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group sui-foreach", true);
       case "NavigationStack": case "NavigationView": case "NavigationSplitView": return this.navStack(v, ctx);
       case "NavigationLink": return this.navLink(v, ctx);
       case "TabView": return this.tabView(v, ctx);
@@ -616,6 +642,8 @@ export class LiveSwiftUI {
     const sys = arg(v, "systemName");
     if (sys !== undefined) return h("span", { class: "sui-icon" }, sfIcon(str(sys, this)));
     const name = str(arg(v, null, 0), this);
+    // artwork from the asset catalog (resizable, sized by a frame) isn't in the browser: keep its space, draw nothing
+    if (v.mods?.some((m) => m.name === "resizable")) return h("span", { class: "sui-image sui-image-missing", title: `Image "${name}" (not in this preview)` });
     return h("span", { class: "sui-image", title: name }, sfIcon("photo", 28), h("small", { text: name }));
   }
 
@@ -808,6 +836,16 @@ export class LiveSwiftUI {
       labelEls = lab ? this.children(lab, ctx, "h") : [h("span", { text: v.kind })];
     }
     const role = symName(arg(v, "role"));
+    // a custom ButtonStyle: its makeBody(configuration:) draws the button; a tap still runs the action
+    if (ctx.customStyle && !ctx.inToolbar && !ctx.list) {
+      const lab = arg(v, "label") ?? (arg(v, "action") !== undefined ? arg(v, null, "closure") : null);
+      const labelView = typeof title === "string" || title instanceof SSym
+        ? (arg(v, "systemImage") !== undefined ? new SView("Label", [{ label: null, v: title }, { label: "systemImage", v: arg(v, "systemImage") }]) : new SView("Text", [{ label: null, v: title }]))
+        : lab ? new SView("HStack", [{ label: null, v: lab }]) : new SView("Text", [{ label: null, v: v.kind }]);
+      const btn = this.customStyled(labelView, arg(v, "role") ?? NIL, ctx);
+      btn.onclick = (e) => { e.stopPropagation(); if (ctx.alertClose) ctx.alertClose(); if (action) this.act(action); else this.render(); };
+      return btn;
+    }
     const style = ctx.inToolbar ? "toolbar" : ctx.list ? "row" : ctx.buttonStyle ?? "automatic";
     const btn = h("button", { type: "button", class: `sui-button ${style}${role ? " " + role : ""}`, disabled: ctx.disabled },
       ...labelEls.filter(Boolean));
@@ -817,6 +855,18 @@ export class LiveSwiftUI {
       if (ctx.alertClose) ctx.alertClose();
       if (action) this.act(action); else this.render();
     };
+    return btn;
+  }
+
+  /** A button-like control drawn by the custom ButtonStyle in ctx (its makeBody(configuration:)). */
+  customStyled(labelView, role, ctx) {
+    const styleV = ctx.customStyle;
+    this.wire(styleV, `${ctx.path}#style`, ctx);
+    const cfg = new SView("__config", [{ label: "label", v: labelView }, { label: "role", v: role }]);
+    const body = this.run(() => this.api.invoke(styleV, "makeBody", [{ label: "configuration", v: cfg }]));
+    const inner = this.view(body, { ...ctx, customStyle: null, buttonStyle: null, path: `${ctx.path}.style` });
+    const btn = h("button", { type: "button", class: "sui-button sui-custom-style", disabled: ctx.disabled }, inner);
+    if (inner.classList.contains("sui-grow-w") || inner.classList.contains("sui-grow-both")) btn.classList.add("sui-grow-w");
     return btn;
   }
 
@@ -986,13 +1036,13 @@ export class LiveSwiftUI {
         if (d) make = (c) => this.flat(this.builder(d, [e.value])).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } }));
       } else if (e.flag) {
         const fl = nav.flags.find((x) => x.key === e.flag);
-        if (fl && truthy(fl.box.get())) make = (c) => this.flat(this.builder(fl.content)).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } }));
+        if (fl && flagOn(fl)) make = (c) => this.flat(this.builder(fl.content, fl.item ? [unwrapOpt(fl.box.get())] : [])).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } }));
       }
       if (!make) { all.splice(i); if (!pathBox) entries.splice(i); break; }
       pages.push(pageFor(make, i + 1, ctx));
     }
     // isPresented destinations that turned on push themselves
-    for (const fl of nav.flags) if (truthy(fl.box.get()) && !entries.some((e) => e.flag === fl.key)) { entries.push({ flag: fl.key }); this.pending.push(() => {}); }
+    for (const fl of nav.flags) if (flagOn(fl) && !entries.some((e) => e.flag === fl.key)) { entries.push({ flag: fl.key }); this.pending.push(() => {}); }
     const depth = pages.length;
     const was = this.lastDepth.get(key) ?? depth;
     this.lastDepth.set(key, depth);
@@ -1015,7 +1065,7 @@ export class LiveSwiftUI {
     }
     const local = nav.entries;
     const start = nav.pathBox ? Math.max(0, i - 1 - listOf(nav.pathBox.get(), this).length) : i - 1;
-    for (const e of local.slice(Math.max(0, start))) if (e.flag) { const fl = nav.flags.find((x) => x.key === e.flag); fl?.box.set(false); }
+    for (const e of local.slice(Math.max(0, start))) if (e.flag) { const fl = nav.flags.find((x) => x.key === e.flag); fl?.box.set(fl.item ? NIL : false); }
     local.splice(Math.max(0, start));
     this.render();
   }
@@ -1026,6 +1076,9 @@ export class LiveSwiftUI {
     const isP = m.args.find((x) => x.label === "isPresented")?.v;
     const content = m.args.find((x) => x.label === "destination")?.v ?? m.args[m.args.length - 1]?.v;
     if (isP) { nav.flags.push({ key: `${ctx.path}:dest`, box: isP, content }); return; }
+    // navigationDestination(item: $value): pushed while the value isn't nil, built from the unwrapped value
+    const item = m.args.find((x) => x.label === "item")?.v;
+    if (item) { nav.flags.push({ key: `${ctx.path}:dest`, box: item, content, item: true }); return; }
     const forType = m.args.find((x) => x.label === "for")?.v;
     nav.destinations.push({ type: typeName(forType), content });
   }
@@ -1082,8 +1135,11 @@ export class LiveSwiftUI {
     const nav = ctx.nav;
     const linkKey = ctx.path;
     if (nav && destMake) nav.links.set(linkKey, destMake);
-    const el = h("button", { type: "button", class: `sui-navlink${ctx.list ? " in-list" : ""}`, disabled: ctx.disabled }, ...labelEls);
-    if (ctx.list) el.append(h("span", { class: "grow" }), h("span", { class: "chev" }, icon("chevron.right", { size: 15, weight: 3.4 })));
+    const styled = ctx.customStyle && !ctx.list && !ctx.inToolbar;
+    const el = styled
+      ? this.customStyled(typeof title === "string" || title instanceof SSym ? new SView("Text", [{ label: null, v: title }]) : new SView("HStack", [{ label: null, v: labelF ?? closure }]), NIL, ctx)
+      : h("button", { type: "button", class: `sui-navlink${ctx.list ? " in-list" : ""}`, disabled: ctx.disabled }, ...labelEls);
+    if (ctx.list && !styled) el.append(h("span", { class: "grow" }), h("span", { class: "chev" }, icon("chevron.right", { size: 15, weight: 3.4 })));
     el.onclick = (e) => {
       e.stopPropagation();
       if (!nav) return;
@@ -1103,10 +1159,16 @@ export class LiveSwiftUI {
 
   tabView(v, ctx) {
     const b = arg(v, "selection");
-    const kids = this.flat(this.builder(arg(v, null, "closure")));
+    // a ForEach inside a TabView makes one page per item
+    const kids = this.flat(this.builder(arg(v, null, "closure"))).flatMap((k) => {
+      if (!(k instanceof SView && k.kind === "ForEach")) return [k];
+      const f = arg(k, null, "closure") ?? arg(k, "content");
+      return listOf(arg(k, null, 0), this).flatMap((item) => this.flat(this.builder(f, [item])));
+    });
     const tabs = kids.map((k, i) => {
       let label = null, sym = null, tag = i;
-      if (k instanceof SView && k.kind === "Tab") { label = str(arg(k, null, 0), this); sym = arg(k, "systemImage") !== undefined ? str(arg(k, "systemImage"), this) : null; if (arg(k, "value") !== undefined) tag = arg(k, "value"); }
+      if (k instanceof SView && k.kind === "Tab" && (() => { const r = arg(k, "role"); return (r instanceof SEnum ? r.name : symName(r)) === "search"; })()) { label = "Search"; sym = "magnifyingglass"; if (arg(k, "value") !== undefined) tag = arg(k, "value"); }
+      else if (k instanceof SView && k.kind === "Tab") { label = str(arg(k, null, 0), this); sym = arg(k, "systemImage") !== undefined ? str(arg(k, "systemImage"), this) : null; if (arg(k, "value") !== undefined) tag = arg(k, "value"); }
       const mods = k instanceof SView ? k.mods : [];
       const ti = mods.find((m) => m.name === "tabItem");
       if (ti) {
@@ -1127,6 +1189,19 @@ export class LiveSwiftUI {
     let idx = tabs.findIndex((t) => this.api.equals(t.tag, cur) || t.tag === cur);
     if (idx < 0) idx = 0;
     const t = tabs[idx];
+    // .tabViewStyle(.page): swipeable pages in place (onboarding), not a tab bar
+    const styleArg = v.mods.find((m) => m.name === "tabViewStyle")?.args[0]?.v;
+    if (styleArg instanceof SSym && /^page/.test(styleArg.path[styleArg.path.length - 1] ?? "")) {
+      const go = (i) => { const n = tabs[Math.max(0, Math.min(tabs.length - 1, i))]; if (!n || i === idx) return; if (b) b.set(n.tag); else this.sel.set(key, n.tag); this.render(); };
+      const pageEl = t ? this.view(t.k, { ...ctx, path: `${key}.t${idx}`, axis: "v" }) : h("div");
+      const mode = styleArg.args?.find((x) => x.label === "indexDisplayMode")?.v;
+      const dots = symName(mode) === "never" ? null : h("div", { class: "sui-pagedots" }, tabs.map((_, i) => h("button", { type: "button", class: i === idx ? "on" : "", "aria-label": `Page ${i + 1}`, onclick: (e) => { e.stopPropagation(); go(i); } })));
+      const el = h("div", { class: "sui-pager sui-grow-both" }, h("div", { class: "sui-pager-page" }, pageEl), dots);
+      let x0 = null;
+      el.addEventListener("pointerdown", (e) => { x0 = e.clientX; });
+      el.addEventListener("pointerup", (e) => { if (x0 === null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 40) go(idx + (dx < 0 ? 1 : -1)); });
+      return el;
+    }
     const page = t ? this.view(t.k, { ...ctx, path: `${key}.t${idx}`, axis: "v" }) : h("div");
     const content = page.classList.contains("sui-fullscreen") ? page : h("div", { class: "sui-safe tabbed" }, page);
     const bar = h("nav", { class: "tabbar lg" }, tabs.map((x, i) => h("button", { type: "button", class: `tab${i === idx ? " on" : ""}`, onclick: () => { if (b) b.set(x.tag); else this.sel.set(key, x.tag); this.render(); } },
@@ -1168,8 +1243,9 @@ export class LiveSwiftUI {
           const w = wrap("sui-frame");
           const px = (l) => { const x = named(l); return x === undefined || x === NIL ? null : isInf(x) ? Infinity : num(x); };
           const W = px("width"), H = px("height"), maxW = px("maxWidth"), maxH = px("maxHeight"), minW = px("minWidth"), minH = px("minHeight");
-          if (W !== null) { w.style.width = `${W}px`; w.style.flex = "none"; }
-          if (H !== null) { w.style.height = `${H}px`; w.style.flex = "none"; }
+          // a fixed size stops growth only along the parent stack's axis (frame(width:) in a VStack can still grow taller)
+          if (W !== null) { w.style.width = `${W}px`; if (ctx.axis === "h" || H !== null) w.style.flex = "none"; }
+          if (H !== null) { w.style.height = `${H}px`; if (ctx.axis !== "h" || W !== null) w.style.flex = "none"; }
           if (minW !== null) w.style.minWidth = `${minW}px`;
           if (minH !== null) w.style.minHeight = `${minH}px`;
           if (maxW === Infinity) { w.classList.add(H !== null || maxH === Infinity ? "sui-grow-both" : "sui-grow-w"); } else if (maxW !== null) w.style.maxWidth = `${maxW}px`;
@@ -1186,12 +1262,21 @@ export class LiveSwiftUI {
         case "background": {
           const c = a0 instanceof SView || a0 instanceof SStruct ? null : colorOf(a0, this);
           const content = a0 instanceof SFunc ? this.flat(this.builder(a0)) : a0 instanceof SView || a0 instanceof SStruct ? [a0] : null;
-          if (c) { cur.style.background = c; break; }
+          if (c) {
+            cur.style.background = c;
+            // .background(color, in: Capsule()) clips the fill to that shape
+            const inShape = m.args.find((x) => x.label === "in")?.v;
+            const r = shapeRadius(inShape);
+            if (r) cur.style.borderRadius = r;
+            break;
+          }
           if (content?.length) {
             const host = cur.classList.contains("sui-wrap") || cur.classList.contains("sui-frame") ? cur : wrap();
             host.classList.add("sui-has-bg");
             const bg = h("div", { class: "sui-bg" }, ...content.map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.bg${i}`, axis: "z" })));
             host.prepend(bg);
+            const r = shapeRadius(m.args.find((x) => x.label === "in")?.v);
+            if (r) { bg.style.borderRadius = r; bg.style.overflow = "hidden"; }
           }
           break;
         }
@@ -1525,8 +1610,37 @@ export class LiveSwiftUI {
 
 // ------------------------------------------------------------------ helpers
 /** `#Preview { … }` becomes a function the host calls; the rest of the file is left as written. */
+/** #if / #elseif / #else / #endif, as a debug build on an iPhone: DEBUG, os(iOS), canImport(…) and the simulator
+ *  are true. Dropped lines become blank, so error line numbers still match the editor. */
+export function resolveConditionals(code) {
+  if (!/^[ \t]*#if\b/m.test(code)) return code;
+  const truth = (cond) => {
+    const c = cond.trim()
+      .replace(/\bDEBUG\b|\bos\(\s*iOS\s*\)|\bcanImport\(\s*\w+\s*\)|\btargetEnvironment\(\s*simulator\s*\)|\bswift\(\s*>=?[\d.\s]+\)|\bcompiler\(\s*>=?[\d.\s]+\)/g, "true")
+      .replace(/\b(?!true\b)[A-Za-z_]\w*(\([^)]*\))?/g, "false");
+    if (!/^[truefals!&|()\s]*$/.test(c)) return false;
+    try { return Boolean(Function(`return (${c})`)()); } catch { return false; }
+  };
+  /** @type {{ on: boolean, taken: boolean, outer: boolean }[]} */
+  const stack = [];
+  const live = () => stack.every((f) => f.on);
+  return code.split("\n").map((line) => {
+    const m = /^[ \t]*#(if|elseif|else|endif)\b(.*)$/.exec(line);
+    if (!m) return live() ? line : "";
+    const [, kw, rest] = m;
+    if (kw === "if") { const outer = live(); const on = truth(rest); stack.push({ on, taken: on, outer }); }
+    else if (stack.length) {
+      const top = stack[stack.length - 1];
+      if (kw === "endif") stack.pop();
+      else if (kw === "else") { top.on = !top.taken; top.taken = true; }
+      else { top.on = !top.taken && truth(rest); top.taken ||= top.on; }
+    }
+    return "";
+  }).join("\n");
+}
+
 function prepareSource(src) {
-  let code = src, preview = false;
+  let code = resolveConditionals(src), preview = false;
   code = code.replace(/^[ \t]*let _ = Self\._print\w*\(\)[^\n]*$/gm, ""); // a debugging aid: nothing to print here
   const re = /#Preview(\s*\([^)]*\))?\s*\{/g;
   let m;
@@ -1568,6 +1682,8 @@ function num(v) {
   return null;
 }
 const isInf = (v) => v === Infinity || (v instanceof SSym && v.path[v.path.length - 1] === "infinity");
+function unwrapOpt(v) { return v instanceof SOpt ? v.v : v; }
+function flagOn(fl) { const v = fl.box.get(); return fl.item ? v !== NIL && v !== undefined && v !== null : truthy(v); }
 function symName(v) { return v instanceof SSym ? v.path[v.path.length - 1] : typeof v === "string" ? v : null; }
 function typeName(v) { if (v instanceof SType) return v.name; if (v instanceof SSym) return v.path[0]; return null; }
 function str(v, live) {
@@ -1622,8 +1738,23 @@ function colorOf(v, live) {
   if (v instanceof SView && /Gradient$/.test(v.kind)) return null;
   return null;
 }
+/** The CSS corner radius of a shape view (for background(_:in:), clipShape and the like). */
+function shapeRadius(sh) {
+  if (!(sh instanceof SView)) return null;
+  if (sh.kind === "Capsule") return "9999px";
+  if (sh.kind === "Circle" || sh.kind === "Ellipse") return "50%";
+  if (sh.kind === "RoundedRectangle") return `${num(arg(sh, "cornerRadius")) ?? 10}px`;
+  return null;
+}
 function gradientCss(v, live) {
-  const colors = listOf(arg(v, "colors"), live).map((c) => colorOf(c, live) ?? "transparent");
+  // stops: [.init(color: …, location: 0.5), Gradient.Stop(color:location:)]
+  const stops = listOf(arg(v, "stops"), live).map((st) => {
+    const sa = st instanceof SSym || st instanceof SView ? st.args : null;
+    const col = sa?.find((x) => x.label === "color")?.v;
+    const loc = num(sa?.find((x) => x.label === "location")?.v);
+    return col !== undefined ? `${colorOf(col, live) ?? "transparent"}${loc !== null ? ` ${Math.round(loc * 1000) / 10}%` : ""}` : null;
+  }).filter(Boolean);
+  const colors = stops.length ? stops : listOf(arg(v, "colors"), live).map((c) => colorOf(c, live) ?? "transparent");
   const g = arg(v, "gradient");
   const cs = colors.length ? colors : g instanceof SView ? listOf(arg(g, "colors"), live).map((c) => colorOf(c, live)) : ["#007aff", "#5856d6"];
   const dir = { top: "to top", bottom: "to bottom", leading: "to left", trailing: "to right", topLeading: "to top left", topTrailing: "to top right", bottomLeading: "to bottom left", bottomTrailing: "to bottom right" };

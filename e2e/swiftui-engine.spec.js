@@ -7,6 +7,100 @@ import { watchErrors } from "./helpers.js";
 /** @type {{ name: string, code: string, steps?: any[], see: string[], notSee?: string[], error?: string }[]} */
 const CASES = [
   {
+    name: "a task waits at Task.sleep, then runs the rest",
+    code: `struct ContentView: View {
+    @State private var ready = false
+    var body: some View {
+        Text(ready ? "Ready now" : "Loading")
+            .task {
+                try? await Task.sleep(for: .milliseconds(400))
+                ready = true
+            }
+    }
+}`,
+    steps: [{ see: "Loading" }],
+    see: ["Ready now"],
+  },
+  {
+    name: "switch and if as expressions, statics in scope, #if DEBUG",
+    code: `enum Page: Int, CaseIterable { case one, two
+    var title: String {
+        switch self {
+        case .one: "First"
+        case .two: "Second"
+        }
+    }
+}
+enum Demo {
+    static let base = 40
+    static let total = base + 2
+}
+struct ContentView: View {
+    var body: some View {
+        VStack {
+            Text(Page.two.title)
+            Text("Total \\(Demo.total)")
+            #if DEBUG
+            Text("Debug build")
+            #else
+            Text("Release build")
+            #endif
+        }
+    }
+}`,
+    see: ["Second", "Total 42", "Debug build"], notSee: ["Release build"],
+  },
+  {
+    name: "custom ButtonStyle, ViewModifier and extension View modifiers",
+    code: `struct Pill: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.padding().background(.indigo, in: Capsule())
+    }
+}
+struct Boxed: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding().border(.gray)
+    }
+}
+extension View {
+    func boxed() -> some View { modifier(Boxed()) }
+}
+struct ContentView: View {
+    @State private var n = 0
+    var body: some View {
+        VStack {
+            Text("Taps \\(n)").boxed()
+            Button("Tap me") { n += 1 }.buttonStyle(Pill())
+        }
+    }
+}`,
+    steps: [{ tap: "Tap me" }],
+    see: ["Taps 1"],
+  },
+  {
+    name: "navigationDestination(item:) and a paged TabView",
+    code: `struct ContentView: View {
+    @State private var picked: String?
+    @State private var page = 0
+    var body: some View {
+        NavigationStack {
+            VStack {
+                TabView(selection: $page) {
+                    Text("Page A").tag(0)
+                    Text("Page B").tag(1)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                Button("Next page") { page = 1 }
+                Button("Open") { picked = "Detail X" }
+            }
+            .navigationDestination(item: $picked) { Text($0) }
+        }
+    }
+}`,
+    steps: [{ see: "Page A" }, { tap: "Next page" }, { see: "Page B" }, { tap: "Open" }],
+    see: ["Detail X"],
+  },
+  {
     name: "a misspelt view is an error, not an empty box",
     code: `struct ContentView: View {
     var body: some View {

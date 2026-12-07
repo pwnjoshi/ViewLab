@@ -423,7 +423,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           if (m.lazy && m.isLet) fail("'lazy' cannot be used on a let; use 'lazy var'", m);
           if (m.static) {
             if (m.get) def.statics.set(name, { computed: { get: mkFunc({ name, params: [], body: m.get, ret: m.type }, def.env, def, { isStatic: true }) }, isLet: true });
-            else def.statics.set(name, { v: UNINIT, lazyInit: m.init ? { e: m.init, env: def.env } : null, isLet: m.isLet, type: m.type });
+            else def.statics.set(name, { v: UNINIT, lazyInit: m.init ? { e: m.init, env: new Env(def.env, { self: new SType(def) }) } : null /* other statics are in scope, as in Swift */, isLet: m.isLet, type: m.type });
           } else if (m.get) {
             const getter = mkFunc({ name, params: [], body: m.get, ret: m.type }, def.env, def);
             const setter = m.set ? mkFunc({ name, params: [{ label: null, name: m.set.param, type: m.type }], body: m.set.body }, def.env, def, { mutating: true }) : null;
@@ -474,6 +474,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (!def && builtinName) {
       def = builtinExt.get(builtinName);
       if (!def) { def = newDef("builtin", builtinName, null); def.env = new Env(env, { typeDef: def }); builtinExt.set(builtinName, def); }
+    }
+    // SwiftUI: `extension View { func card() -> some View { … } }` adds a modifier to every view
+    if (!def && ui && (node.name === "View" || node.name === "Shape")) {
+      def = builtinExt.get("View");
+      if (!def) { def = newDef("builtin", "View", null); def.env = new Env(env, { typeDef: def }); builtinExt.set("View", def); }
     }
     if (!def) fail(`Cannot find type '${node.name}' in scope`, node);
     if (def.kind === "protocol") {
@@ -582,6 +587,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
 
   function getMember(v, name, node, opt = false) {
+    if (ui && v instanceof SBuiltin && v.name === "Task" && name === "isCancelled") return false; // a preview task is never cancelled mid-wait
     if (ui && isUI(v)) return ui.member(v, name, node);
     if (opt) { if (v === NIL) throw NILCHAIN; if (v instanceof SOpt) v = v.v; }
     else if (v instanceof SOpt || v === NIL) {
@@ -721,7 +727,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         out.push({ p, variadic: vals });
         continue;
       }
-      if (a && ((a.label ?? null) === p.label || (a.trailing && p.label != null && (!params[pi + 1] || params.slice(pi + 1).every((q) => q.def))))) { out.push({ p, a }); ai++; continue; }
+      if (a && ((a.label ?? null) === p.label || (a.trailing && a.label == null && p.label != null && (!params[pi + 1] || params.slice(pi + 1).every((q) => q.def || args.slice(ai + 1).some((x) => x.label === q.label)))))) { out.push({ p, a }); ai++; continue; }
       if (a && fn.closureLike) { out.push({ p, a }); ai++; continue; }
       if (p.def) { out.push({ p, def: true }); continue; }
       if (!a) throw new SwiftError(`Missing argument for parameter ${p.label ? `'${p.label}'` : `#${pi + 1}`} in call`, node);
@@ -809,6 +815,18 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     });
   }
 
+  /** The branches of an if / switch expression, each ending in `return <its value>`. */
+  function asReturning(st) {
+    const tail = (stmts) => {
+      if (!stmts?.length) return stmts;
+      const last = stmts[stmts.length - 1];
+      const t = last.k === "expr" ? { k: "return", e: last.e, line: last.line, col: last.col } : (last.k === "if" || last.k === "switch") ? asReturning(last) : last;
+      return [...stmts.slice(0, -1), t];
+    };
+    if (st.k === "if") return { ...st, then: tail(st.then), else: tail(st.else) };
+    return { ...st, cases: st.cases.map((c) => ({ ...c, body: tail(c.body) })) };
+  }
+
   function runBody(fn, env) {
     const body = fn.body;
     if (!body) fail(`'${fn.name}' has no body`, fn.node);
@@ -819,8 +837,13 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       if (fn.ret && !isVoidType(fn.ret)) return coerce(v, fn.ret, body[0].e, "return type");
       return fn.kind === "closure" ? v : undefined;
     }
+    // Swift 5.9: an if or switch that is the whole body is the value (`var title: String { switch self { case .a: "A" … } }`)
+    let run = body;
+    if (body.length === 1 && (body[0].k === "if" || body[0].k === "switch") && fn.ret && !isVoidType(fn.ret) && !fn.isInit && !env.builder) {
+      run = fn.exprBody ??= [asReturning(body[0])];
+    }
     try {
-      execBlock(body, env);
+      execBlock(run, env);
     } catch (s) {
       if (s instanceof Return) {
         if (fn.isInit) return s.v === NIL ? NIL : undefined;
@@ -938,12 +961,30 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
 
   // ------------------------------------------------ statements
 
+  /** `try? await Task.sleep(for: .seconds(1))` in a SwiftUI preview: milliseconds to wait, else -1. */
+  function sleepMs(s, env) {
+    if (!ui?.later || s.k !== "expr") return -1;
+    let e = s.e;
+    while (e && (e.k === "try" || e.k === "await") && e.e) e = e.e;
+    if (e?.k !== "call" || e.callee?.k !== "member" || e.callee.name !== "sleep" || e.callee.base?.k !== "id" || e.callee.base.name !== "Task") return -1;
+    const a = e.args[0];
+    if (!a) return 0;
+    const v = evalExpr(a.e, env);
+    if (a.label === "nanoseconds") return Number(v) / 1e6;
+    if (typeof v === "bigint" || typeof v === "number") return Number(v) * 1000;
+    return ui.durationMs?.(v) ?? 0;
+  }
+
   function execBlock(stmts, env) {
     hoist(stmts, env);
     let defers = null;
     try {
-      for (const s of stmts) {
+      for (let i = 0; i < stmts.length; i++) {
+        const s = stmts[i];
         if (s.k === "defer") { (defers ??= []).unshift(s.body); continue; }
+        // a sleep in a task: the rest of this block runs later (the preview keeps drawing meanwhile)
+        const ms = sleepMs(s, env);
+        if (ms >= 0) { const rest = stmts.slice(i + 1); ui.later(ms, () => { try { execBlock(rest, env); } catch (x) { if (!(x instanceof Return)) throw x; } }); return; }
         exec(s, env);
       }
     } finally {
@@ -1430,6 +1471,13 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
   function findInits(def) { for (let d = def; d; d = d.superDef) if (d.inits.length) return d.inits; return []; }
 
+  /** min / max: an integer literal next to a Double is a Double, as Swift infers (`max(36, height - 20.5)`). */
+  function literalsAsDouble(args) {
+    const vs = args.map((a) => a.v);
+    if (!vs.some((v) => typeof v === "number")) return vs;
+    return vs.map((v, i) => (typeof v === "bigint" && args[i].e?.k === "num" ? Number(v) : v));
+  }
+
   function evalArgs(args, env, hints = null) {
     return args.map((a, i) => ({ label: a.label, e: a.e, trailing: a.trailing, v: evalExpr(a.e, env, hints?.[i] ?? null) }));
   }
@@ -1504,6 +1552,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         const self = found.env.self;
         return callMethod(self, c.name, e, env, { k: "self", line: c.line, col: c.col, implicit: true });
       }
+      // implicit self inside `extension View`: `navigationDestination(…)` is a modifier on self
+      if (!found && ui && !(c.name in GLOBALS) && !/^[A-Z]/.test(c.name) && builtinExt.has("View") && typeEnvDef(env) === builtinExt.get("View")) {
+        const se = selfEnv(env);
+        if (se) return callMethod(se.self, c.name, e, env, { k: "self", line: c.line, col: c.col, implicit: true });
+      }
       // implicit self inside an extension of a built-in type: `extension String { func shout() -> String { uppercased() } }`
       if (!found && !(c.name in GLOBALS) && BUILTIN_METHODS.has(c.name)) {
         const se = selfEnv(env);
@@ -1527,6 +1580,14 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   const isTypeExpr = (x) => x.k === "id" && /^[A-Z]/.test(x.name) || x.k === "arr" || x.k === "dict";
 
   function callMethod(base, name, e, env, baseNode) {
+    // .modifier(MyModifier()): a ViewModifier's body(content:) wraps the view
+    if (ui && name === "modifier" && e.args.length === 1 && (isUI(base) || base instanceof SStruct)) {
+      const m = evalExpr(e.args[0].e, env);
+      const body = (m instanceof SStruct || m instanceof SObject) ? findMethods(m.def, "body") : null;
+      if (body) return callFunction(body, [{ label: "content", v: base }], e, m);
+    }
+    const viewExt = ui && builtinExt.get("View")?.methods.get(name);
+    if (viewExt && (isUI(base) || ((base instanceof SStruct || base instanceof SObject) && !findMethods(base.def, name)))) return callFunction(viewExt, evalArgs(e.args, env), e, base);
     if (ui && isUI(base)) return callValue(ui.member(base, name, e), evalArgs(e.args, env), e);
     if (base instanceof SStruct || base instanceof SObject || base instanceof SEnum) {
       const ms = findMethods(base.def, name);
@@ -2695,8 +2756,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     print: new SBuiltin("print", (args, node) => builtinPrint(args, node, false)),
     debugPrint: new SBuiltin("debugPrint", (args, node) => builtinPrint(args, node, true)),
     dump: new SBuiltin("dump", (args, node) => builtinPrint(args.slice(0, 1).map((a) => ({ v: "▿ " + describe(a.v, true) })), node, false)),
-    min: new SBuiltin("min", (args, node) => { if (args.length < 2) fail("min needs at least two values (or use array.min())", node); return args.map((a) => a.v).reduce((m, x) => { checkComparable(m, x, "min", node); return compare(x, m, node) < 0 ? x : m; }); }),
-    max: new SBuiltin("max", (args, node) => { if (args.length < 2) fail("max needs at least two values (or use array.max())", node); return args.map((a) => a.v).reduce((m, x) => { checkComparable(m, x, "max", node); return compare(x, m, node) > 0 ? x : m; }); }),
+    min: new SBuiltin("min", (args, node) => { if (args.length < 2) fail("min needs at least two values (or use array.min())", node); return literalsAsDouble(args).reduce((m, x) => { checkComparable(m, x, "min", node); return compare(x, m, node) < 0 ? x : m; }); }),
+    max: new SBuiltin("max", (args, node) => { if (args.length < 2) fail("max needs at least two values (or use array.max())", node); return literalsAsDouble(args).reduce((m, x) => { checkComparable(m, x, "max", node); return compare(x, m, node) > 0 ? x : m; }); }),
     abs: new SBuiltin("abs", (args, node) => { const v = args[0].v; if (typeof v === "bigint") { if (v === INT_MIN) fatal("Arithmetic overflow", node); return v < 0n ? -v : v; } return Math.abs(num(args[0], node)); }),
     sqrt: mathFn("sqrt", Math.sqrt), pow: mathFn("pow", Math.pow), floor: mathFn("floor", Math.floor), ceil: mathFn("ceil", Math.ceil),
     round: mathFn("round", (x) => Math.sign(x) * Math.round(Math.abs(x))), sin: mathFn("sin", Math.sin), cos: mathFn("cos", Math.cos), tan: mathFn("tan", Math.tan),
@@ -2779,6 +2840,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       setMember: (o, name, v) => setMember(o, name, v, null, null),
       hasMember: (v, name) => hasMember(v, name),
       lookup: (name) => lookup(name, userEnv, null),
+      invoke: (obj, name, args) => callFunction(findMethods(obj.def, name), args, null, obj),
       typeDefs, describe, equals, copyVal, typeDesc,
       output,
     };

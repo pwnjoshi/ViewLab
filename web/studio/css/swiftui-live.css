@@ -194,3 +194,21 @@
 .ios .sui-error { position: absolute; inset: 54px 16px 34px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--label); font-size: 14px; line-height: 19px; }
 .ios .sui-error svg { color: #ff9500; }
 .ios .sui-error span { color: var(--label-2); }
+
+.ios .sui-image.sui-image-missing { background: none; width: 100%; height: auto; min-height: 0; }
+
+/* TabView with .tabViewStyle(.page): one page at a time, swipe or tap the dots */
+.ios .sui-pager { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; touch-action: pan-y; }
+.ios .sui-pager-page { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: ios-fade 0.25s; }
+.ios .sui-pager-page > * { flex: 1; }
+.ios .sui-pagedots { display: flex; justify-content: center; gap: 8px; padding: 8px 0; }
+.ios .sui-pagedots button { width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%; background: var(--label-3, #8888); }
+.ios .sui-pagedots button.on { background: var(--label); }
+
+/* ForEach adds its views to the parent stack (an HStack of ForEach bars is a row with the HStack's spacing) */
+.ios .sui-hstack > .sui-foreach, .ios .sui-vstack > .sui-foreach, .ios .sui-zstack > .sui-foreach { display: contents; }
+
+/* a Button drawn by a custom ButtonStyle: no default chrome, the style's view is the button */
+.ios .sui-button.sui-custom-style { display: flex; padding: 0; border: 0; background: none; color: inherit; font: inherit; min-height: 0; }
+.ios .sui-button.sui-custom-style > * { flex: 1; }
+.ios .sui-button.sui-custom-style:active { opacity: 0.78; }
