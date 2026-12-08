@@ -22,6 +22,8 @@
 //
 // area is one of the groups the score is reported by.
 
+import { HARD } from "./cases-hard.js";
+
 const V = (body, extra = "") => `import SwiftUI\n${extra}\nstruct ContentView: View {\n${body}\n}\n`;
 
 /** @type {{ id: string, area: string, title: string, code: string, checks: any[] }[]} */
@@ -260,4 +262,5 @@ export const CASES = [
   { id: "swift-struct-mutating", area: "Swift language", title: "mutating method on a struct",
     code: V(`    @State private var c = Tally()\n    var body: some View { Button("Count \\(c.n)") { c.add() } }`, `struct Tally { var n = 0; mutating func add() { n += 1 } }`),
     checks: [{ tap: "Count 0" }, { see: ["Count 1"] }] },
+  ...HARD,
 ];

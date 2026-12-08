@@ -30,6 +30,8 @@ const WRONG = [
   { id: "wrong-tap", area: "self", title: "", code: V(`    @State var n = 0\n    var body: some View { VStack { Text("N \\(n)"); Button("Tap") { } } }`), checks: [{ see: ["N 0"] }, { tap: "Tap" }, { see: ["N 1"] }] },
   { id: "wrong-drag", area: "self", title: "", code: V(`    @State var s = "idle"\n    var body: some View { VStack { Text(s); Color.red.frame(width: 50, height: 50).gesture(DragGesture().onEnded { s = "x \\(Int($0.translation.width))" }) } }`), checks: [{ drag: { of: "~Color", dx: 60 } }, { see: ["x 30"] }] },
   { id: "wrong-gesture-state", area: "self", title: "", code: V(`    @GestureState var d = CGSize.zero\n    var body: some View { VStack { Text("d \\(Int(d.width))"); Color.red.frame(width: 50, height: 50).gesture(DragGesture().updating($d) { v, s, _ in s = v.translation }) } }`), checks: [{ drag: { of: "~Color", dx: 40 } }, { see: ["d 40"] }] },
+  { id: "wrong-disabled", area: "self", title: "", code: V(`    @State var n = 0
+    var body: some View { VStack { Text("N \\(n)"); Button("Tap") { n += 1 }.disabled(true) } }`), checks: [{ see: ["N 0"] }, { tap: "Tap" }, { see: ["N 1"] }] },
   { id: "wrong-unsupported", area: "self", title: "", code: V(`    var body: some View { Text("A").hoverEffect(.lift) }`), checks: [{ unsupportedNone: true }] },
 ];
 const cases = selftest ? WRONG : only.length ? CASES.filter((c) => only.some((o) => c.id.includes(o))) : CASES;
@@ -86,7 +88,9 @@ async function runCase(c) {
   const find = (spec) => (spec.startsWith("~") ? byKind(spec) : byText(spec));
   const box = (spec) => { const e = find(spec); if (!e) throw new Error(`not found: ${spec}`); const r = e.getBoundingClientRect(), s = scale(); return { e, x: r.left / s, y: r.top / s, w: r.width / s, h: r.height / s, cx: (r.left + r.width / 2) / s, cy: (r.top + r.height / 2) / s }; };
   let held = /** @type {null | (() => void)} */ (null);
-  const click = (el) => { for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); };
+  // a finger can't press a disabled control or one that ignores pointer events (a dispatched event would reach it)
+  const pressable = (el) => !el.closest(":disabled") && getComputedStyle(el).pointerEvents !== "none";
+  const click = (el) => { if (!pressable(el)) return; for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); };
 
   const failures = [];
   if (res?.error) return { id: c.id, error: `${res.error.line ? `line ${res.error.line}: ` : ""}${res.error.message}`, failures: ["the program did not run"], unsupported: [] };

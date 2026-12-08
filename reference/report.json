@@ -1,7 +1,7 @@
 {
   "date": "2026-12-08",
-  "passed": 70,
-  "total": 70,
+  "passed": 107,
+  "total": 110,
   "results": [
     {
       "id": "text-basic",
@@ -631,6 +631,372 @@
       "unsupported": [],
       "area": "Swift language",
       "title": "mutating method on a struct",
+      "pass": true
+    },
+    {
+      "id": "hstack-top",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "HStack(alignment: .top) lines up top edges",
+      "pass": true
+    },
+    {
+      "id": "vstack-leading",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "VStack(alignment: .leading) lines up leading edges",
+      "pass": true
+    },
+    {
+      "id": "frame-alignment",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "frame(alignment: .bottomTrailing) places the content",
+      "pass": true
+    },
+    {
+      "id": "zstack-alignment",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "ZStack(alignment: .topLeading)",
+      "pass": true
+    },
+    {
+      "id": "overlay-alignment",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "overlay(alignment: .bottomTrailing) pins to the corner",
+      "pass": true
+    },
+    {
+      "id": "padding-edge",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": ".padding(.leading, 30) pads one edge",
+      "pass": true
+    },
+    {
+      "id": "aspect-ratio",
+      "error": null,
+      "failures": [
+        "~Color is 786.0 tall, expected 50"
+      ],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "aspectRatio(2, contentMode: .fit) in a 100-wide frame",
+      "pass": false
+    },
+    {
+      "id": "geometry-in-hstack",
+      "error": null,
+      "failures": [
+        "does not show \"w 200\""
+      ],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "GeometryReader shares an HStack with a fixed view",
+      "pass": false
+    },
+    {
+      "id": "adaptive-grid",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "GridItem(.adaptive(minimum: 100)) fits three in 330 points",
+      "pass": true
+    },
+    {
+      "id": "spacing-zero",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "VStack(spacing: 0) puts views edge to edge",
+      "pass": true
+    },
+    {
+      "id": "max-width-infinity",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "frame(maxWidth: .infinity) fills the width it is offered",
+      "pass": true
+    },
+    {
+      "id": "nav-value",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "NavigationLink(value:) with navigationDestination(for:)",
+      "pass": true
+    },
+    {
+      "id": "nav-path",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "pushing onto a NavigationStack path in code",
+      "pass": true
+    },
+    {
+      "id": "tabview-switch",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "tapping a tab shows its screen",
+      "pass": true
+    },
+    {
+      "id": "toolbar-button",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "a toolbar button runs its action",
+      "pass": true
+    },
+    {
+      "id": "alert-message",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "alert with a message and a destructive button",
+      "pass": true
+    },
+    {
+      "id": "sheet-dismiss",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "@Environment(\\.dismiss) closes a sheet",
+      "pass": true
+    },
+    {
+      "id": "sheet-item",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "sheet(item:) shows the chosen item",
+      "pass": true
+    },
+    {
+      "id": "section-footer",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "List Section with header and footer",
+      "pass": true
+    },
+    {
+      "id": "observable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Observable model shared with a child view",
+      "pass": true
+    },
+    {
+      "id": "binding-child",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Binding lets a child change the parent's state",
+      "pass": true
+    },
+    {
+      "id": "environment-object",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "environmentObject reaches a nested view",
+      "pass": true
+    },
+    {
+      "id": "onappear",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "onAppear sets state before you see it",
+      "pass": true
+    },
+    {
+      "id": "foreach-state",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "adding to an array adds a row",
+      "pass": true
+    },
+    {
+      "id": "picker-segmented",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "segmented Picker changes the selection",
+      "pass": true
+    },
+    {
+      "id": "menu",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Menu opens and its button runs",
+      "pass": true
+    },
+    {
+      "id": "disabled-button",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": ".disabled(true) stops a button",
+      "pass": true
+    },
+    {
+      "id": "textfield-binding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "TextField text appears elsewhere as you type",
+      "pass": true
+    },
+    {
+      "id": "text-case",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": ".textCase(.uppercase)",
+      "pass": true
+    },
+    {
+      "id": "number-format",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Text with a number format",
+      "pass": true
+    },
+    {
+      "id": "label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Label shows its title",
+      "pass": true
+    },
+    {
+      "id": "swift-caseiterable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "CaseIterable allCases",
+      "pass": true
+    },
+    {
+      "id": "swift-grouping",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "Dictionary(grouping:by:)",
+      "pass": true
+    },
+    {
+      "id": "swift-throws",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "throwing and catching a custom error",
+      "pass": true
+    },
+    {
+      "id": "swift-defer",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "defer runs last",
+      "pass": true
+    },
+    {
+      "id": "swift-override",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "class override with super",
+      "pass": true
+    },
+    {
+      "id": "swift-capture",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a closure keeps its captured counter",
+      "pass": true
+    },
+    {
+      "id": "swift-generic-constraint",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "generic with a Comparable constraint",
+      "pass": true
+    },
+    {
+      "id": "swift-async-let",
+      "error": "line 5: Consecutive statements on a line must be separated by ';'",
+      "failures": [
+        "the program did not run"
+      ],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "async let runs two calls together",
+      "pass": false
+    },
+    {
+      "id": "swift-string-ops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "split, reversed and joined",
       "pass": true
     }
   ]

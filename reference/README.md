@@ -3,6 +3,7 @@
 ViewLab runs SwiftUI with its own interpreter and renderer, not Apple's. Learners trust what the preview shows, so a wrong preview teaches the wrong thing. This folder measures how close ViewLab is.
 
 - [cases.js](cases.js): SwiftUI programs, each with checks for what a real iPhone shows.
+- [cases-hard.js](cases-hard.js): harder cases (alignment, layout negotiation, navigation flows, observation, menus, more Swift), merged into the same set.
 - [COMPAT.md](COMPAT.md): the latest score, by area, with every failure and every unsupported view or modifier. Generated.
 - [report.json](report.json): the same, as data. Generated.
 
