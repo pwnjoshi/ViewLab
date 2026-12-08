@@ -201,6 +201,39 @@ let o: Int? = 4
 print(o as Any, [o, nil])
 `, "0.30000000000000004 1.0 2.5e-05 1e+16 33.333333333333336\n[1.5, 2.0] [\"a\": [1]] [] [:]\nOptional(4) [Optional(4), nil]\n");
 
+t("raw strings", String.raw`
+let n = 3
+print(#"a\nb "quoted" \#(n)"#)
+print(##"one "# inside"##)
+let block = #"""
+    path: C:\temp
+    count: \#(n + 1)
+    """#
+print(block)
+`, 'a\\nb "quoted" 3\none "# inside\npath: C:\\temp\ncount: 4\n');
+
+t("Codable with JSONDecoder and JSONEncoder", String.raw`
+struct Book: Codable {
+    let title: String
+    var pages: Int
+    var tags: [String]
+    var rating: Double?
+    enum CodingKeys: String, CodingKey { case title, pages = "page_count", tags, rating }
+}
+let json = #"{"title": "Swift", "page_count": 300, "tags": ["ios", "ui/ux"]}"#
+let book = try JSONDecoder().decode(Book.self, from: Data(json.utf8))
+print(book.title, book.pages, book.tags, book.rating as Any)
+let many = try JSONDecoder().decode([Book].self, from: Data(#"[{"title": "A", "page_count": 1, "tags": []}]"#.utf8))
+print(many.count, many[0].title)
+let encoder = JSONEncoder()
+encoder.outputFormatting = .sortedKeys
+let data = try encoder.encode(book)
+print(data)
+print(String(data: data, encoding: .utf8)!)
+let bad = try? JSONDecoder().decode(Book.self, from: Data("{}".utf8))
+print(bad == nil)
+`, 'Swift 300 ["ios", "ui/ux"] nil\n1 A\n58 bytes\n{"page_count":300,"tags":["ios","ui\\/ux"],"title":"Swift"}\ntrue\n');
+
 // PG_DUMP=<dir>: write the programs and expected output as files, to check them with the real Swift compiler
 if (process.env.PG_DUMP) {
   const { writeFileSync, mkdirSync } = await import("node:fs");

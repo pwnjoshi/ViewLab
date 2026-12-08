@@ -787,6 +787,16 @@ export class LiveSwiftUI {
         const sw = this.screen?.clientWidth || 393, sh = this.screen?.clientHeight || 852;
         const top = this.screen?.classList.contains("no-island") ? 20 : 59, bar = ctx.page && !ctx.page.hidden ? 44 : 0;
         const geo = new SSym(["__geo"]); geo.w = sw; geo.h = sh - top - bar - 34; geo.top = top + bar;
+        // its own .frame(width:height:) is the size it is offered (the first frame, before padding grows it)
+        for (const m of v.mods ?? []) {
+          if (/^(padding|safeAreaPadding)$/.test(m.name)) break;
+          if (m.name !== "frame") continue;
+          const fx = (l) => { const x = m.args.find((y) => y.label === l)?.v; return x === undefined || x === NIL || isInf(x) ? null : num(x); };
+          const fw = fx("width"), fh = fx("height");
+          if (fw !== null) geo.w = fw;
+          if (fh !== null) geo.h = fh;
+          break;
+        }
         const el = this.stackOf(this.flat(this.builder(closure(null), [geo])), ctx, "z", new SSym(["topLeading"]));
         el.classList.add("sui-grow-both");
         return el;

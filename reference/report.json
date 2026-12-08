@@ -1,6 +1,6 @@
 {
   "date": "2026-12-08",
-  "passed": 62,
+  "passed": 64,
   "total": 69,
   "results": [
     {
@@ -150,13 +150,11 @@
     {
       "id": "geometry",
       "error": null,
-      "failures": [
-        "does not show \"120x80\""
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Layout",
       "title": "GeometryReader reports the size it is given",
-      "pass": false
+      "pass": true
     },
     {
       "id": "lazy-grid",
@@ -610,14 +608,12 @@
     },
     {
       "id": "swift-codable",
-      "error": "line 6: '#' directives aren't supported in the Playground",
-      "failures": [
-        "the program did not run"
-      ],
+      "error": null,
+      "failures": [],
       "unsupported": [],
       "area": "Swift language",
       "title": "Codable decodes JSON",
-      "pass": false
+      "pass": true
     },
     {
       "id": "swift-extension",

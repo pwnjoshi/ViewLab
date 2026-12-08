@@ -23,6 +23,8 @@ enum Result<Success, Failure> {
         }
     }
 }
+enum OutputFormatting { case prettyPrinted, sortedKeys, withoutEscapingSlashes }
+enum StringEncoding { case utf8, ascii, unicode }
 enum FloatingPointRoundingRule { case up, down, toNearestOrAwayFromZero, toNearestOrEven, towardZero, awayFromZero }
 enum ComparisonResult { case orderedAscending, orderedSame, orderedDescending }
 `;
@@ -148,7 +150,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
 
   function copyVal(v) {
     if (v === null || typeof v !== "object") return v;
-    if (v instanceof SArray) return new SArray(v.items.map(copyVal));
+    if (v instanceof SArray) { const c = new SArray(v.items.map(copyVal)); if (/** @type {any} */ (v).isData) /** @type {any} */ (c).isData = true; return c; }
     if (v instanceof SDict) { const d = new SDict(); for (const [k, e] of v.map) d.map.set(k, [e[0], copyVal(e[1])]); return d; }
     if (v instanceof SSet) { const d = new SSet(); for (const [k, e] of v.map) d.map.set(k, e); return d; }
     if (v instanceof SStruct) { const f = new Map(); for (const [k, x] of v.fields) f.set(k, copyVal(x)); return new SStruct(v.def, f); }
@@ -168,6 +170,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     if (v === NIL) return "Optional<Any>";
     if (v instanceof SOpt) return typeDesc(v.v) + "?";
+    if (v instanceof SArray && v.isData) return "Data";
     if (v instanceof SArray) return `[${v.items.length ? typeDesc(v.items[0]) : "Any"}]`;
     if (v instanceof SDict) { const e = v.map.values().next().value; return e ? `[${typeDesc(e[0])}: ${typeDesc(e[1])}]` : "[AnyHashable: Any]"; }
     if (v instanceof SSet) { const e = v.map.values().next().value; return `Set<${e !== undefined ? typeDesc(e) : "AnyHashable"}>`; }
@@ -221,6 +224,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       if (out.length >= budget) return;
       if (v === undefined) return put("()");
       if (v instanceof SView) return put(`${v.kind}(…)`);
+      if (v instanceof SArray && v.isData) return put(`${v.items.length} bytes`);
       if (v instanceof SSym) return put("." + v.path.join("."));
       if (v instanceof SBox) return d(v.get(), debug);
       switch (typeof v) {
@@ -589,6 +593,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   function getMember(v, name, node, opt = false) {
     if (ui && v instanceof SBuiltin && v.name === "Task" && name === "isCancelled") return false; // a preview task is never cancelled mid-wait
     if (v instanceof SBuiltin && name === "self" && /^[A-Z]/.test(v.name)) return new SType(null, v.name); // UUID.self, Date.self
+    if (name === "self" && v instanceof SArray && v.items.length === 1 && v.items[0] instanceof SType) return v; // [Book].self
     if (ui && v instanceof SBuiltin && v.name === "Date" && name === "now") return v.fn([]); // Date.now is Date()
     if (ui && isUI(v)) return ui.member(v, name, node);
     if (opt) { if (v === NIL) throw NILCHAIN; if (v instanceof SOpt) v = v.v; }
@@ -904,6 +909,115 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     if (ui && isUI(f)) return ui.call(f, args, node);
     fail(`Cannot call value of non-function type '${typeDesc(f)}'`, node);
+  }
+
+  // ------------------------------------------------ Codable: Data, JSONDecoder, JSONEncoder
+  // Data is an array of byte Ints marked isData. Decoding follows each stored property's declared type, and a
+  // nested `enum CodingKeys: String, CodingKey` renames keys. Strategies (snake case, dates) aren't modelled.
+  function codableGlobals() {
+    const toData = (bytes) => { const a = new SArray(Array.from(bytes, (b) => BigInt(b))); /** @type {any} */ (a).isData = true; return a; };
+    const textOf = (d, node) => {
+      if (!(d instanceof SArray)) fail(`Cannot convert value of type '${typeDesc(d)}' to expected argument type 'Data'`, node);
+      return new TextDecoder().decode(Uint8Array.from(d.items, Number));
+    };
+    const err = (msg, node, kind = "dataCorrupted") => { throw new Thrown(new SEnum(null, kind, new STuple([msg])), node); };
+    const keysOf = (def) => {
+      const ck = def.env?.vars.get("CodingKeys")?.v?.def;
+      const m = new Map();
+      for (const c of ck?.caseList ?? []) m.set(c.name, typeof c.raw === "string" ? c.raw : c.name);
+      return m;
+    };
+    const fromJSON = (j, t, node, path) => {
+      if (!t) return j;
+      if (t.k === "opt") return j === null || j === undefined ? NIL : new SOpt(fromJSON(j, t.of, node, path));
+      if (j === null || j === undefined) err(`No value for '${path}'`, node);
+      if (t.k === "arr") { if (!Array.isArray(j)) err(`Expected an array at '${path}'`, node); return new SArray(j.map((x, i) => fromJSON(x, t.of, node, `${path}[${i}]`))); }
+      if (t.k === "dict") {
+        if (typeof j !== "object" || Array.isArray(j)) err(`Expected a dictionary at '${path}'`, node);
+        const d = new SDict();
+        for (const [k, x] of Object.entries(j)) d.map.set(keyOf(k), [k, fromJSON(x, t.val, node, `${path}.${k}`)]);
+        return d;
+      }
+      if (t.k !== "name") return j;
+      switch (t.name) {
+        case "String": if (typeof j !== "string") err(`Expected String at '${path}'`, node, "typeMismatch"); return j;
+        case "Bool": if (typeof j !== "boolean") err(`Expected Bool at '${path}'`, node, "typeMismatch"); return j;
+        case "Int": if (!Number.isInteger(j)) err(`Expected Int at '${path}'`, node, "typeMismatch"); return BigInt(j);
+        case "Double": case "Float": case "CGFloat": if (typeof j !== "number") err(`Expected Double at '${path}'`, node, "typeMismatch"); return j;
+      }
+      const def = typeDefs.get(t.name);
+      if (!def) return j;
+      if (def.kind === "enum") {
+        const c = def.caseList.find((c) => c.raw === j || (c.raw === undefined && c.name === j));
+        if (!c) err(`Cannot initialize ${def.name} from '${j}' at '${path}'`, node);
+        return new SEnum(def, c.name);
+      }
+      if (typeof j !== "object" || Array.isArray(j)) err(`Expected ${def.name} at '${path}'`, node);
+      const keys = keysOf(def), args = [];
+      for (const s of def.stored) {
+        if (s.isLet && s.init) continue;
+        const key = keys.get(s.name) ?? s.name;
+        if (!(key in j) && (s.init || s.type?.k === "opt")) continue;
+        if (!(key in j)) err(`No value for key '${key}' in ${def.name}`, node, "keyNotFound");
+        args.push({ label: s.name, v: fromJSON(j[key], s.type ?? null, node, path ? `${path}.${key}` : key) });
+      }
+      return construct(new SType(def), args, node);
+    };
+    const toJSON = (v, node) => {
+      if (typeof v === "bigint") return Number(v);
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return v;
+      if (v === NIL) return null;
+      if (v instanceof SOpt) return toJSON(v.v, node);
+      if (v instanceof SArray) return v.items.map((x) => toJSON(x, node));
+      if (v instanceof SDict) { const o = {}; for (const [k, x] of v.map.values()) o[String(k)] = toJSON(x, node); return o; }
+      if (v instanceof SEnum) return v.def?.caseList.find((c) => c.name === v.name)?.raw ?? v.name;
+      if (v instanceof SStruct || v instanceof SObject) {
+        const keys = keysOf(v.def), o = {};
+        for (const s of v.def.stored) { const x = v.fields.get(s.name); if (x !== NIL) o[keys.get(s.name) ?? s.name] = toJSON(x instanceof SBox ? x.get() : x, node); }
+        return o;
+      }
+      fail(`'${typeDesc(v)}' isn't Encodable in the Playground`, node);
+    };
+    const typeArg = (a, node) => {
+      const t = a?.v;
+      if (t instanceof SArray && t.items[0] instanceof SType) return { k: "arr", of: typeArg({ v: t.items[0] }, node) };
+      if (t instanceof SType && t.def) return { k: "name", name: t.def.name };
+      if (t instanceof SType) return { k: "name", name: t.name };
+      fail("decode needs a type, like Book.self", node);
+    };
+    return {
+      Data: new SBuiltin("Data", (args, node) => {
+        const a = args[0]?.v;
+        if (a === undefined) return toData([]);
+        if (typeof a === "string") return toData(new TextEncoder().encode(a));
+        if (a instanceof SArray) return toData(a.items.map(Number));
+        fail(`Cannot convert value of type '${typeDesc(a)}' to expected argument type 'Data'`, node);
+      }),
+      JSONDecoder: new SBuiltin("JSONDecoder", () => new STuple([new SBuiltin("decode", (args, node) => {
+        let j;
+        try { j = JSON.parse(textOf(args.find((a) => a.label === "from")?.v, node)); } catch (e) { if (e instanceof Thrown || e instanceof SwiftError) throw e; err("The given data was not valid JSON", node); }
+        const t = typeArg(args[0], node);
+        return fromJSON(j, t, node, "");
+      })], ["decode"])),
+      JSONEncoder: new SBuiltin("JSONEncoder", () => {
+        // a class, so `let encoder = JSONEncoder()` can still set outputFormatting
+        const def = newDef("class", "JSONEncoder", null);
+        def.stored.push({ name: "outputFormatting", isLet: false, type: null });
+        const enc = new SObject(def);
+        enc.fields.set("outputFormatting", new SArray([]));
+        enc.fields.set("encode", new SBuiltin("encode", (args, node) => {
+          const f = enc.fields.get("outputFormatting"), opts = new Set((f instanceof SArray ? f.items : [f]).map((x) => x?.name));
+          const sortKeys = (x) => Array.isArray(x) ? x.map(sortKeys) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sortKeys(x[k])])) : x;
+          let j = toJSON(args[0]?.v, node);
+          if (opts.has("sortedKeys")) j = sortKeys(j);
+          let text = JSON.stringify(j, null, opts.has("prettyPrinted") ? 2 : undefined);
+          if (opts.has("prettyPrinted")) text = text.replace(/^(\s*"(?:[^"\\]|\\.)*"):/gm, "$1 :"); // Foundation writes "key" : value
+          if (!opts.has("withoutEscapingSlashes")) text = text.replace(/\//g, "\\/");
+          return toData(new TextEncoder().encode(text));
+        }));
+        return enc;
+      }),
+    };
   }
 
   function construct(t, args, node) {
@@ -1455,7 +1569,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     for (const d of new Set(typeDefs.values())) if (d.kind === "enum" && d.cases.has(name)) found.push(d);
     if (found.length === 1) return staticMember(new SType(found[0]), name, node);
     if (found.length > 1) {
-      const user = found.filter((d) => !["FloatingPointRoundingRule", "ComparisonResult", "Result"].includes(d.name));
+      const user = found.filter((d) => !["FloatingPointRoundingRule", "ComparisonResult", "Result", "OutputFormatting", "StringEncoding"].includes(d.name));
       if (user.length === 1) return staticMember(new SType(user[0]), name, node);
       fail(`Ambiguous reference to '.${name}': write the type name, like ${found[0].name}.${name}`, node);
     }
@@ -2692,6 +2806,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (a0.label === "repeating") { const n = intArg(argNamed(args, "count"), node); if (n < 0) fatal("Negative count not allowed", node); return String(a0.v).repeat(n); }
         if (a0.label === "format") needFoundation("String(format:)", node, "global");
         if (a0.label === "format") return formatString(String(a0.v), args.slice(1).map((a) => a.v), node);
+        if (a0.label === "data") return a0.v instanceof SArray ? new SOpt(new TextDecoder().decode(Uint8Array.from(a0.v.items, Number))) : NIL;
         if (a0.label === "describing" || a0.label === "reflecting") return describe(a0.v, a0.label === "reflecting");
         const radix = argNamed(args, "radix");
         if (radix) return a0.v.toString(intArg(radix, node));
@@ -2766,6 +2881,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     return f(...args.map((a) => num(a, node)));
   });
   const GLOBALS = {
+    ...codableGlobals(),
     print: new SBuiltin("print", (args, node) => builtinPrint(args, node, false)),
     debugPrint: new SBuiltin("debugPrint", (args, node) => builtinPrint(args, node, true)),
     dump: new SBuiltin("dump", (args, node) => builtinPrint(args.slice(0, 1).map((a) => ({ v: "▿ " + describe(a.v, true) })), node, false)),

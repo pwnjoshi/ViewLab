@@ -48,7 +48,11 @@ export function lex(src, base = { line: 1, col: 1 }) {
     nl = false; sb = false;
     const prev = toks[toks.length - 1];
 
-    if (c === '"') {
+    const hashes = c === "#" ? /^#+(?=")/.exec(src.slice(i, i + 16))?.[0] : null;
+    if (hashes) {
+      tok.t = "str";
+      tok.parts = readRaw(tok, hashes.length);
+    } else if (c === '"') {
       tok.t = "str";
       if (src.startsWith('"""', i)) tok.parts = readMultiline(tok);
       else tok.parts = readString(tok);
@@ -146,6 +150,40 @@ export function lex(src, base = { line: 1, col: 1 }) {
     const indent = /^[ \t]*$/.test(lines[lines.length - 1]) ? lines.pop() : "";
     const text = lines.map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l.trimStart())).join("\n").replace(/\r/g, "");
     return stringParts(text, startLine, 1);
+  }
+
+  // A raw string #"…"# (any number of #, one line or """ multi-line): backslashes are literal except \#( and \#n,
+  // which interpolate and escape as \( and \n do in a plain string.
+  function readRaw(tok, n) {
+    const hs = "#".repeat(n);
+    adv(n);
+    const multi = src.startsWith('"""', i);
+    const close = (multi ? '"""' : '"') + hs;
+    adv(multi ? 3 : 1);
+    if (multi) {
+      while (src[i] === " " || src[i] === "\t") adv();
+      if (src[i] === "\r") adv();
+      if (src[i] !== "\n") err("A multi-line string literal's content must start on a new line", tok.line, tok.col);
+      adv();
+    }
+    const startLine = line, startCol = col;
+    const end = src.indexOf(close, i);
+    if (end < 0 || (!multi && src.slice(i, end).includes("\n"))) err("Unterminated raw string literal", tok.line, tok.col);
+    let body = src.slice(i, end);
+    while (i < end) adv();
+    adv(close.length);
+    if (multi) {
+      const lines = body.split("\n");
+      const indent = /^[ \t]*$/.test(lines[lines.length - 1]) ? lines.pop() : "";
+      body = lines.map((l) => (l.startsWith(indent) ? l.slice(indent.length) : l.trimStart())).join("\n").replace(/\r/g, "");
+    }
+    // rewrite as a plain string body: literal backslashes doubled, \#…# escapes made ordinary
+    let out = "";
+    for (let k = 0; k < body.length; k++) {
+      if (body[k] === "\\" && body.startsWith(hs, k + 1)) { out += "\\"; k += n; continue; }
+      out += body[k] === "\\" ? "\\\\" : body[k];
+    }
+    return stringParts(out, startLine, multi ? 1 : startCol);
   }
 
   function stringParts(raw, l0, c0) {

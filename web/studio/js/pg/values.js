@@ -3,7 +3,7 @@
 
 export const NIL = Object.freeze({ nil: true });
 export class SOpt { constructor(v) { this.v = v; } }
-export class SArray { constructor(items = []) { this.items = items; } }
+export class SArray { constructor(items = []) { this.items = items; /** Data: bytes as Ints */ this.isData = false; } }
 export class SDict { constructor() { this.map = new Map(); } }
 export class SSet { constructor() { this.map = new Map(); } }
 export class STuple { constructor(items, labels = null) { this.items = items; this.labels = labels; } }
