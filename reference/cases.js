@@ -17,6 +17,7 @@
 //   { seeAnyCase: [text…] }                    visible text, ignoring upper/lower case (section headers)
 //   { unsupportedNone: true }                  the preview reports no unsupported view or modifier
 //   { bigger: [a, b, ratio] }                  a's text is at least ratio × b's height
+//   { drag: { of, dx, dy } }                   press in the middle, move dx, dy points, release
 //   { tap: text }  { toggle: label }  { type: { into: placeholder, text } }  { wait: ms }
 //
 // area is one of the groups the score is reported by.
@@ -215,9 +216,9 @@ export const CASES = [
   { id: "gesture", area: "Shapes & style", title: "onTapGesture runs on tap",
     code: V(`    @State private var taps = 0\n    var body: some View { Text("Tapped \\(taps)").onTapGesture { taps += 1 } }`),
     checks: [{ tap: "Tapped 0" }, { see: ["Tapped 1"] }] },
-  { id: "drag-gesture", area: "Shapes & style", title: ".gesture(DragGesture()) is accepted",
-    code: V(`    @State private var x = 0.0\n    var body: some View { Circle().frame(width: 40, height: 40).offset(x: x).gesture(DragGesture().onChanged { x = $0.translation.width }) }`),
-    checks: [{ unsupportedNone: true }] },
+  { id: "drag-gesture", area: "Shapes & style", title: "DragGesture reports the translation and ends",
+    code: V(`    @State private var x = 0.0\n    @State private var state = "idle"\n    var body: some View {\n        VStack {\n            Text(state)\n            Circle().frame(width: 40, height: 40).offset(x: x)\n                .gesture(DragGesture().onChanged { x = $0.translation.width; state = "dragging" }.onEnded { v in state = "ended at \\(Int(v.translation.width))" })\n        }\n    }`),
+    checks: [{ see: ["idle"] }, { unsupportedNone: true }, { drag: { of: "~Circle", dx: 100, dy: 0 } }, { see: ["ended at 100"] }] },
   { id: "chart", area: "Shapes & style", title: "Swift Charts BarMark",
     code: `import SwiftUI\nimport Charts\nstruct ContentView: View {\n    var body: some View {\n        Chart {\n            BarMark(x: .value("Day", "Mon"), y: .value("Steps", 4000))\n            BarMark(x: .value("Day", "Tue"), y: .value("Steps", 6000))\n        }.frame(height: 200)\n    }\n}\n`,
     checks: [{ see: ["Mon", "Tue"] }, { unsupportedNone: true }] },

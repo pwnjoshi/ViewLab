@@ -28,6 +28,7 @@ const WRONG = [
   { id: "wrong-size", area: "self", title: "", code: V(`    var body: some View { Color.red.frame(width: 50, height: 50) }`), checks: [{ size: { of: "~Color", w: 60 } }] },
   { id: "wrong-gap", area: "self", title: "", code: V(`    var body: some View { VStack(spacing: 10) { Color.red.frame(width: 9, height: 9); Color.red.frame(width: 9, height: 9) } }`), checks: [{ gap: { a: "~Color", b: "~Color#1", axis: "y", value: 20 } }] },
   { id: "wrong-tap", area: "self", title: "", code: V(`    @State var n = 0\n    var body: some View { VStack { Text("N \\(n)"); Button("Tap") { } } }`), checks: [{ see: ["N 0"] }, { tap: "Tap" }, { see: ["N 1"] }] },
+  { id: "wrong-drag", area: "self", title: "", code: V(`    @State var s = "idle"\n    var body: some View { VStack { Text(s); Color.red.frame(width: 50, height: 50).gesture(DragGesture().onEnded { s = "x \\(Int($0.translation.width))" }) } }`), checks: [{ drag: { of: "~Color", dx: 60 } }, { see: ["x 30"] }] },
   { id: "wrong-unsupported", area: "self", title: "", code: V(`    var body: some View { Text("A").clipped() }`), checks: [{ unsupportedNone: true }] },
 ];
 const cases = selftest ? WRONG : only.length ? CASES.filter((c) => only.some((o) => c.id.includes(o))) : CASES;
@@ -100,6 +101,17 @@ async function runCase(c) {
       else if (ch.centre) { const a = box(ch.centre.of), b = box(ch.centre.in), tol = ch.centre.tol ?? 2; const x = a.cx - b.x, y = a.cy - b.y; if (Math.abs(x - ch.centre.x) > tol || Math.abs(y - ch.centre.y) > tol) failures.push(`${ch.centre.of} centre is at ${x.toFixed(0)},${y.toFixed(0)}, expected ${ch.centre.x},${ch.centre.y}`); }
       else if (ch.bigger) { const [a, b, k] = ch.bigger; const ha = box(a).h, hb = box(b).h; if (ha < hb * k) failures.push(`"${a}" is only ${(ha / hb).toFixed(2)}× the height of "${b}", expected ≥ ${k}`); }
       else if (ch.unsupportedNone) { if (status.unsupported?.length) failures.push(`preview reports unsupported: ${status.unsupported.join(", ")}`); }
+      else if (ch.drag) {
+        // press in the middle, move by dx, dy points in small steps, release
+        const e = /** @type {HTMLElement} */ (ch.drag.of.startsWith("~") ? byKind(ch.drag.of) : byText(ch.drag.of));
+        if (!e) { failures.push(`cannot drag "${ch.drag.of}": not shown`); break; }
+        const r = e.getBoundingClientRect(), sc = scale(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const fire = (t, el, f) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: x + (ch.drag.dx ?? 0) * sc * f, clientY: y + (ch.drag.dy ?? 0) * sc * f, button: 0, pointerId: 1 }));
+        fire("pointerdown", e, 0);
+        for (let i = 1; i <= 8; i++) { fire("pointermove", document, i / 8); await wait(16); }
+        fire("pointerup", document, 1);
+        await wait(150);
+      }
       else if (ch.tap) { const e = byText(ch.tap); if (!e) { failures.push(`cannot tap "${ch.tap}": not shown`); break; } click(/** @type {HTMLElement} */ (e.closest("button, a, label, summary, [role=button], [role=tab], .sui-tappable") ?? e)); await wait(150); }
       else if (ch.toggle) {
         let e = byText(ch.toggle), target = null;

@@ -1,6 +1,6 @@
 {
   "date": "2026-12-08",
-  "passed": 64,
+  "passed": 65,
   "total": 69,
   "results": [
     {
@@ -552,14 +552,12 @@
     },
     {
       "id": "drag-gesture",
-      "error": "line 5: Cannot find 'DragGesture' in scope",
-      "failures": [
-        "the program did not run"
-      ],
+      "error": null,
+      "failures": [],
       "unsupported": [],
       "area": "Shapes & style",
-      "title": ".gesture(DragGesture()) is accepted",
-      "pass": false
+      "title": "DragGesture reports the translation and ends",
+      "pass": true
     },
     {
       "id": "chart",

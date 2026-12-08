@@ -251,6 +251,13 @@ export class LiveSwiftUI {
             else if (args[0] && args[0].label === null && rectOf(args[0].v)) p.cmds.push(["addRect", [args[0]]]);
             return p;
           });
+          case "DragGesture": case "TapGesture": case "LongPressGesture": case "SpatialTapGesture": return new SBuiltin(name, (args) => {
+            const g = /** @type {any} */ (new SSym(["__gesture"]));
+            g.kind = name; g.on = {};
+            g.min = num(args.find((a) => a.label === "minimumDistance")?.v) ?? 10;
+            g.count = num(args.find((a) => a.label === "count")?.v) ?? 1;
+            return g;
+          });
           case "Binding": return new SSym(["Binding"]);
           case "Task": return new SBuiltin("Task", (args) => { const f = args.find((a) => a.v instanceof SFunc); if (f) self.api.call(f.v); return undefined; });
         }
@@ -311,6 +318,31 @@ export class LiveSwiftUI {
           }
           if (v.path[0] === "__rect") return rectMember(v, name);
           if (v.path[0] === "__gctx") return gctxMember(v, name, self);
+          if (v.path[0] === "__gesture") {
+            const gv = /** @type {any} */ (v);
+            // DragGesture().onChanged { … }.onEnded { … }: each call gives a new gesture with that action
+            return new SBuiltin(name, (args) => {
+              const g = /** @type {any} */ (new SSym(["__gesture"]));
+              Object.assign(g, { kind: gv.kind, min: gv.min, count: gv.count, on: { ...gv.on } });
+              const f = args.find((a) => a.v instanceof SFunc || a.v instanceof SBuiltin)?.v;
+              if ((name === "onChanged" || name === "onEnded") && f) g.on[name] = f;
+              else if (name !== "simultaneously" && name !== "exclusively" && name !== "sequenced") self.unsupported.add(`${gv.kind}.${name}`);
+              return g;
+            });
+          }
+          if (v.path[0] === "__dragValue") {
+            const d = /** @type {any} */ (v);
+            switch (name) {
+              case "translation": return geoSize(d.dx, d.dy);
+              case "location": return point(d.x0 + d.dx, d.y0 + d.dy);
+              case "startLocation": return point(d.x0, d.y0);
+              case "velocity": return geoSize(d.vx, d.vy);
+              case "predictedEndTranslation": return geoSize(d.dx + d.vx / 4, d.dy + d.vy / 4);
+              case "predictedEndLocation": return point(d.x0 + d.dx + d.vx / 4, d.y0 + d.dy + d.vy / 4);
+              case "time": return dateVal(d.t);
+            }
+            return undefined;
+          }
           if (v.path[0] === "__timeline") return name === "date" ? dateVal(v.t ?? Date.now()) : undefined;
           if ((v.path[0] === "CGPoint" || v.path[0] === "CGSize") && v.args && v.path.length === 1) {
             const f = v.args.find((a) => a.label === name)?.v;
@@ -1850,6 +1882,61 @@ export class LiveSwiftUI {
           cur.classList.add("sui-tappable");
           if (need === 2) cur.ondblclick = (e) => { e.stopPropagation(); this.act(f); };
           else cur.onclick = (e) => { e.stopPropagation(); this.act(f); };
+          break;
+        }
+        case "gesture": case "simultaneousGesture": case "highPriorityGesture": {
+          if (!(a0 instanceof SSym) || a0.path[0] !== "__gesture") break;
+          const g = /** @type {any} */ (a0);
+          const { onChanged, onEnded } = g.on;
+          if (g.kind === "TapGesture" || g.kind === "SpatialTapGesture") {
+            cur.classList.add("sui-tappable");
+            const run = (e) => {
+              e.stopPropagation();
+              const r = cur.getBoundingClientRect(), sc = r.width / (cur.offsetWidth || r.width) || 1;
+              const val = Object.assign(new SSym(["__dragValue"]), { x0: (e.clientX - r.left) / sc, y0: (e.clientY - r.top) / sc, dx: 0, dy: 0, vx: 0, vy: 0, t: Date.now() });
+              this.act(onEnded, g.kind === "SpatialTapGesture" ? [val] : []);
+            };
+            if (g.count === 2) cur.ondblclick = run; else cur.onclick = run;
+            break;
+          }
+          if (g.kind === "LongPressGesture") { cur.oncontextmenu = (e) => { e.preventDefault(); this.act(onEnded, [true]); }; break; }
+          // DragGesture: the app redraws on every move and this element is replaced, so the drag follows the window
+          cur.style.touchAction = "none";
+          cur.classList.add("sui-draggable");
+          cur.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0) return;
+            e.stopPropagation();
+            const r = cur.getBoundingClientRect(), sc = r.width / (cur.offsetWidth || r.width) || 1;
+            const d = Object.assign(new SSym(["__dragValue"]), { x0: (e.clientX - r.left) / sc, y0: (e.clientY - r.top) / sc, dx: 0, dy: 0, vx: 0, vy: 0, t: Date.now() });
+            const sx = e.clientX, sy = e.clientY;
+            let started = false, last = { x: 0, y: 0, t: performance.now() };
+            const value = (ev) => {
+              const dx = (ev.clientX - sx) / sc, dy = (ev.clientY - sy) / sc, now = performance.now(), dt = Math.max(1, now - last.t) / 1000;
+              const v = Object.assign(new SSym(["__dragValue"]), { x0: d.x0, y0: d.y0, dx, dy, vx: (dx - last.x) / dt, vy: (dy - last.y) / dt, t: Date.now() });
+              last = { x: dx, y: dy, t: now };
+              return v;
+            };
+            const move = (ev) => {
+              if (!started && Math.hypot(ev.clientX - sx, ev.clientY - sy) / sc < g.min) return;
+              started = true;
+              ev.preventDefault();
+              if (onChanged) this.act(onChanged, [value(ev)]);
+            };
+            const up = (ev) => {
+              window.removeEventListener("pointermove", move);
+              window.removeEventListener("pointerup", up);
+              window.removeEventListener("pointercancel", up);
+              if (!started) return;
+              // a drag isn't also a tap on what's under it
+              const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
+              window.addEventListener("click", swallow, { capture: true, once: true });
+              setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 50);
+              if (onEnded) this.act(onEnded, [value(ev)]);
+            };
+            window.addEventListener("pointermove", move);
+            window.addEventListener("pointerup", up);
+            window.addEventListener("pointercancel", up);
+          });
           break;
         }
         case "onLongPressGesture": { const f = m.args.find((x) => x.v instanceof SFunc)?.v; cur.oncontextmenu = (e) => { e.preventDefault(); this.act(f); }; break; }
