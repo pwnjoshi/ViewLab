@@ -846,6 +846,21 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .ce-hl .br.br-on { background: color-mix(in srgb, #ffd60a 32%, transparent); outline: 1px solid color-mix(in srgb, #ffd60a 75%, transparent); }
 
 /* Other uses of the identifier at the caret (Xcode-style). */
+/* Find and Replace bar (Ctrl/⌘F, Ctrl+H) */
+.ce-find { position: absolute; top: 8px; right: 18px; max-width: calc(100% - 24px); z-index: 25; display: grid; gap: 6px; padding: 6px; border-radius: 12px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22); font-size: 12.5px; }
+.ce-find-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ce-find-rep { display: none; }
+.ce-find.with-rep .ce-find-rep { display: flex; }
+.ce-find input { width: 210px; flex: 1 1 120px; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--hairline); border-radius: 7px; background: var(--bg); color: var(--text); font: 12.5px var(--mono); }
+.ce-find input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ce-find.none .ce-find-q { border-color: #ff3b30; }
+.ce-find-count { min-width: 64px; text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-find-btn { height: 28px; min-width: 28px; padding: 0 7px; border: 0; border-radius: 7px; background: transparent; color: var(--text); cursor: pointer; font: inherit; }
+.ce-find-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ce-find-btn.opt { font: 600 11.5px var(--mono); }
+.ce-find-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.ce-findhit { position: absolute; border-radius: 3px; background: color-mix(in srgb, #ffcc00 38%, transparent); }
+.ce-findhit.cur { background: color-mix(in srgb, #ff9500 60%, transparent); box-shadow: 0 0 0 1px #ff9500; }
 .ce-occ { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 /* Project navigator (Xcode style): folders with disclosure triangles, files, a New File button. */

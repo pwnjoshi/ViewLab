@@ -169,3 +169,36 @@ test("editor shortcuts: duplicate, move and re-indent lines; other uses of a nam
   await ta.press("Control+i");
   await expect(ta).toHaveValue("struct A {\n    var x = 1\n    func f() {\n        print(x)\n    }\n}");
 });
+
+test("editor: find and replace (Ctrl+F, Enter, replace one, replace all, undo) and folded code is unfolded in its value", async ({ page }) => {
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  await ta.evaluate((el) => { el.value = "let total = 1\nlet Total = 2\nprint(total + total)"; el.dispatchEvent(new Event("input")); el.setSelectionRange(0, 0); });
+  await ta.focus();
+  await ta.press("Control+f");
+  const q = page.locator(".ce-find-q");
+  await expect(q).toBeFocused();
+  await q.fill("total");
+  await expect(page.locator(".ce-find-count")).toHaveText("1 of 4");
+  await expect(page.locator(".ce-findhit")).toHaveCount(4);
+  await page.getByRole("button", { name: "Match case" }).click();
+  await expect(page.locator(".ce-find-count")).toHaveText(/of 3/);
+  await q.press("Enter");
+  await expect(page.locator(".ce-find-count")).toHaveText(/2 of 3/);
+  await page.getByRole("button", { name: "Show replace" }).click();
+  await page.locator(".ce-find-r").fill("sum");
+  await page.getByRole("button", { name: "Replace all matches" }).click();
+  await expect(ta).toHaveValue("let sum = 1\nlet Total = 2\nprint(sum + sum)");
+  await ta.focus();
+  await ta.press("Control+z");
+  await expect(ta).toHaveValue("let total = 1\nlet Total = 2\nprint(total + total)");
+  await page.locator(".ce-find-q").press("Escape");
+  await expect(page.locator(".ce-find")).toHaveCount(0);
+  // fold a block: the textarea shows a placeholder, the editor's value is still the whole code
+  await ta.evaluate((el) => { el.value = "func f() {\n    print(1)\n}\nf()"; el.dispatchEvent(new Event("input")); });
+  await page.locator(".ce-fold[data-line='1']").click();
+  await expect(ta).not.toHaveValue(/print\(1\)/);
+  const full = await page.evaluate(() => document.querySelector(".ce-input").closest(".ce").__editor?.value ?? null);
+  expect(full).toContain("print(1)");
+});

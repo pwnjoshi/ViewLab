@@ -28,6 +28,7 @@ export class CodeEditor {
     this.scroller = h("div", { class: "ce-scroll" }, this.gutter, this.content);
     this.el = h("div", { class: `ce${opts.readOnly ? " ce-readonly" : ""}` }, this.scroller);
     this.popup = null;
+    /** @type {any} */ (this.el).__editor = this; // tests and tools reach the editor from its element
 
     this.ta.value = opts.value ?? "";
     this.ta.addEventListener("input", (e) => this.#onInput(e));
@@ -99,7 +100,8 @@ export class CodeEditor {
   #unfold(text) {
     if (!this.folds?.size) return text;
     let out = text, again = true;
-    while (again) { again = false; out = out.replace(new RegExp(FOLD.replace(/[.*+?^${}()|[\]\\]/g, "\\  get value() { return this.ta.value; }") + "(\\d+)" + FOLD_END.replace(/[.*+?^${}()|[\]\\]/g, "\\  get value() { return this.ta.value; }"), "g"), (m, id) => { again = true; return this.folds.get(id) ?? ""; }); }
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    while (again) { again = false; out = out.replace(new RegExp(esc(FOLD) + "(\\d+)" + esc(FOLD_END), "g"), (m, id) => { again = true; return this.folds.get(id) ?? ""; }); }
     return out;
   }
   setValue(text) {
@@ -123,7 +125,7 @@ export class CodeEditor {
   }
   setDiagnostics(list) { this.diags = list ?? []; this.render(); }
   focus() { this.ta.focus({ preventScroll: true }); }
-  destroy() { this.ro.disconnect(); this.closeCompletions(); }
+  destroy() { this.ro.disconnect(); this.closeCompletions(); this.find?.bar.remove(); }
 
   /** Cursor position as 1-based line/col. */
   cursor() {
@@ -250,6 +252,17 @@ export class CodeEditor {
           const col = text.slice(ls, m.index).replace(/\t/g, "    ").length;
           deco.append(h("div", { class: "ce-occ", style: { top: (line - 1) * this.lh + "px", left: 8 + col * this.cw + "px", width: word.length * this.cw + "px", height: this.lh + "px" } }));
         }
+      }
+    }
+    if (this.find?.hits?.length) {
+      const hits = this.find.hits;
+      for (let i = 0; i < hits.length && i < 2000; i++) {
+        const [s, e] = hits[i];
+        const ls = text.lastIndexOf("\n", s - 1) + 1;
+        const line = text.slice(0, ls).split("\n").length;
+        const col = text.slice(ls, s).replace(/\t/g, "    ").length;
+        const w = Math.max(1, (text.slice(s, e).split("\n")[0].length)) * this.cw;
+        deco.append(h("div", { class: `ce-findhit${i === this.find.cur ? " cur" : ""}`, style: { top: (line - 1) * this.lh + "px", left: 8 + col * this.cw + "px", width: w + "px", height: this.lh + "px" } }));
       }
     }
     this.deco.replaceChildren(deco);
@@ -396,9 +409,117 @@ export class CodeEditor {
     this.#ensureCaretVisible();
     this.opts.onChange?.(this.value);
     this.opts.onCursor?.(this.cursor().line, this.cursor().col);
+    if (this.find) this.#findRun(false);
     if (e?.inputType === "insertText" && /[A-Za-z0-9_.$]/.test(e.data ?? "")) this.openCompletions(false);
     else if (e?.inputType?.startsWith("delete") && this.popup) this.openCompletions(false);
     else this.closeCompletions();
+  }
+
+  // ---------- Find and Replace ----------
+  /** Opens the find bar (with the replace row when replace is true), seeded with the selected word. */
+  openFind(replace) {
+    if (!this.find) {
+      const q = h("input", { class: "ce-find-q", placeholder: "Find", "aria-label": "Find", spellcheck: "false" });
+      const r = h("input", { class: "ce-find-r", placeholder: "Replace", "aria-label": "Replace with", spellcheck: "false" });
+      const count = h("span", { class: "ce-find-count", "aria-live": "polite" });
+      const btn = (label, title, fn, cls = "") => h("button", { class: `ce-find-btn ${cls}`, type: "button", title, "aria-label": title, onclick: fn }, label);
+      const opt = (label, title, key) => { const b = btn(label, title, () => { this.find[key] = !this.find[key]; b.setAttribute("aria-pressed", String(this.find[key])); this.#findRun(); this.ta.focus({ preventScroll: true }); q.focus(); }, "opt"); b.setAttribute("aria-pressed", "false"); return b; };
+      const row2 = h("div", { class: "ce-find-row ce-find-rep" }, r,
+        btn("Replace", "Replace this match", () => this.findReplace(false)),
+        btn("All", "Replace all matches", () => this.findReplace(true)));
+      const bar = h("div", { class: "ce-find glass", role: "search" },
+        h("div", { class: "ce-find-row" }, q, opt("Aa", "Match case", "cs"), opt("W", "Whole word", "ww"), opt(".*", "Regular expression", "rx"), count,
+          btn("‹", "Previous match (Shift+Enter)", () => this.findStep(-1)), btn("›", "Next match (Enter)", () => this.findStep(1)),
+          btn("⇄", "Show replace", () => { bar.classList.toggle("with-rep"); if (bar.classList.contains("with-rep")) r.focus(); }), btn("✕", "Close (Esc)", () => this.closeFind())),
+        row2);
+      q.addEventListener("input", () => { this.#findRun(true); });
+      q.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.findStep(e.shiftKey ? -1 : 1); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.closeFind(); }
+      });
+      r.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); this.findReplace(mod(e)); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.closeFind(); }
+      });
+      const mod = (e) => e.ctrlKey || e.metaKey;
+      this.find = { bar, q, r, count, hits: [], cur: -1, cs: false, ww: false, rx: false };
+      this.el.append(bar);
+    }
+    const f = this.find, sel = this.ta.value.slice(this.ta.selectionStart, this.ta.selectionEnd);
+    if (sel && !sel.includes("\n")) f.q.value = sel;
+    f.bar.classList.toggle("with-rep", !!replace || f.bar.classList.contains("with-rep") && replace !== false);
+    if (replace) f.bar.classList.add("with-rep");
+    f.q.focus(); f.q.select();
+    this.#findRun(true);
+  }
+  closeFind() {
+    if (!this.find) return;
+    this.find.bar.remove();
+    this.find = null;
+    this.render();
+    this.ta.focus({ preventScroll: true });
+  }
+  /** The regular expression for the current query, or null (empty or invalid). */
+  #findRe() {
+    const f = this.find, q = f?.q.value ?? "";
+    if (!q) return null;
+    let src = f.rx ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (f.ww) src = `\\b${src}\\b`;
+    try { return new RegExp(src, f.cs ? "g" : "gi"); } catch { return null; }
+  }
+  /** Recomputes the matches; with jump, selects the first match at or after the caret. */
+  #findRun(jump = false) {
+    const f = this.find;
+    if (!f) return;
+    const re = this.#findRe(), text = this.ta.value;
+    f.hits = [];
+    if (re) for (const m of text.matchAll(re)) { if (!m[0].length) break; f.hits.push([m.index, m.index + m[0].length]); if (f.hits.length > 5000) break; }
+    f.bar.classList.toggle("none", !!f.q.value && !f.hits.length);
+    if (jump) {
+      const at = this.ta.selectionStart;
+      f.cur = f.hits.length ? Math.max(0, f.hits.findIndex(([s]) => s >= at)) : -1;
+      if (f.cur >= 0 && f.hits.findIndex(([s]) => s >= at) < 0) f.cur = 0;
+    } else if (f.cur >= f.hits.length) f.cur = f.hits.length - 1;
+    f.count.textContent = !f.q.value ? "" : f.hits.length ? `${f.cur + 1} of ${f.hits.length}` : "No results";
+    if (jump && f.cur >= 0) this.#showHit();
+    this.render();
+  }
+  #showHit() {
+    const f = this.find, [s, e] = f.hits[f.cur];
+    this.ta.setSelectionRange(s, e);
+    this.render();
+    this.#ensureCaretVisible();
+    f.count.textContent = `${f.cur + 1} of ${f.hits.length}`;
+  }
+  /** Selects the next (1) or previous (-1) match, wrapping around. */
+  findStep(dir) {
+    const f = this.find;
+    if (!f) return this.openFind(false);
+    if (!f.hits.length) return;
+    f.cur = (f.cur + dir + f.hits.length) % f.hits.length;
+    this.#showHit();
+  }
+  /** Replaces the current match (and moves on), or every match; each is one undo step. */
+  findReplace(all) {
+    const f = this.find;
+    if (!f || !f.hits.length) return;
+    const re = this.#findRe();
+    const rep = (m) => (f.rx ? m.replace(new RegExp(re.source, re.flags.replace("g", "")), f.r.value) : f.r.value);
+    if (all) {
+      const text = this.ta.value;
+      let out = "", last = 0;
+      for (const [s, e] of f.hits) { out += text.slice(last, s) + rep(text.slice(s, e)); last = e; }
+      out += text.slice(last);
+      const n = f.hits.length;
+      this.#replace(0, text.length, out, 0);
+      this.#findRun(false);
+      f.count.textContent = `Replaced ${n}`;
+      return;
+    }
+    const [s, e] = f.hits[Math.max(0, f.cur)];
+    const r = rep(this.ta.value.slice(s, e));
+    this.#replace(s, e, r, s + r.length);
+    this.#findRun(true);
   }
 
   #onKey(e) {
@@ -411,6 +532,11 @@ export class CodeEditor {
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); this.#accept(); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.closeCompletions(); return; }
     }
+    // Find (Ctrl/⌘F), Find and Replace (Ctrl+H / ⌥⌘F), next/previous match (F3, Ctrl/⌘G, with Shift for previous)
+    if (mod && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); this.openFind(false); return; }
+    if ((e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "h") || (e.metaKey && e.altKey && e.code === "KeyF")) { e.preventDefault(); this.openFind(true); return; }
+    if (this.find && (e.key === "F3" || (mod && e.key.toLowerCase() === "g"))) { e.preventDefault(); this.findStep(e.shiftKey ? -1 : 1); return; }
+    if (this.find && e.key === "Escape" && !this.popup) { e.preventDefault(); this.closeFind(); return; }
     if (mod && (e.key === " " || e.code === "Space")) { e.preventDefault(); this.openCompletions(true); return; }
     if (mod && e.key === "/") { e.preventDefault(); this.toggleComment(); return; }
     if (mod && e.key === "]") { e.preventDefault(); this.indent(); return; }
