@@ -313,6 +313,8 @@ body.landing { background: #000; }
 .f-code { left: -14%; top: auto; bottom: 30%; width: 260px; }
 .f-code pre { min-height: 120px; }
 .f-result { left: auto; right: -4%; bottom: 10%; }
+/* between phone and wide desktop the card would cover the end of the lede: keep it inside the phone column */
+@media (max-width: 1280px) { .f-code { left: 0; } }
 @media (max-width: 900px) { .f-code { left: 0; bottom: auto; top: 2%; } }
 .nav-install { height: 30px; padding: 0 12px; font-size: 13px; margin-left: 8px; }
 

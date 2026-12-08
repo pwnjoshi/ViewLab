@@ -437,15 +437,17 @@ export function appInspector(project, edit) {
     h("div", { class: "row2" },
       select("Appearance", project.appearance, [["system", "System"], ["light", "Light"], ["dark", "Dark"]], set("appearance", { rerender: true })),
       select("Device", project.device, Object.entries(DEVICES).map(([k, d]) => [k, d.name]), set("device", { rerender: true }))),
-    segmented("Navigation", project.navigation, [["stack", "Stack"], ["tabs", "Tab Bar"]], (v) => edit((proj) => {
+    // a code-only project (Xcode's App template) is laid out by its own Swift code: no designed navigation to choose
+    project.codeOnly ? null : segmented("Navigation", project.navigation, [["stack", "Stack"], ["tabs", "Tab Bar"]], (v) => edit((proj) => {
       proj.navigation = v;
       if (v === "tabs" && !proj.tabs.length) proj.tabs = [{ id: uid("t"), title: "Home", symbol: "house", screenId: proj.rootScreenId }];
     }, "app.nav", { rerender: true })),
-    project.navigation === "tabs" ? h("div", { class: "group-title" }, h("span", { text: "Tabs" }),
+    !project.codeOnly && project.navigation === "tabs" ? h("div", { class: "group-title" }, h("span", { text: "Tabs" }),
       h("button", { class: "btn btn-sm", disabled: project.tabs.length >= 5,
         onclick: () => edit((proj) => {
           const free = proj.screens.find((s) => !proj.tabs.some((t) => t.screenId === s.id)) ?? proj.screens[0];
           proj.tabs.push({ id: uid("t"), title: free.title || "Tab", symbol: "star", screenId: free.id });
         }, "tabs", { rerender: true }) }, icon("plus"), "Add tab")) : null,
-    project.navigation === "tabs" ? tabs : h("div", { class: "hint", text: "Root screen: choose a screen and use “Make root” in its inspector." }));
+    project.codeOnly ? h("div", { class: "hint", text: "This project runs its Swift files: navigation, tabs and screens come from your code." })
+      : project.navigation === "tabs" ? tabs : h("div", { class: "hint", text: "Root screen: choose a screen and use “Make root” in its inspector." }));
 }

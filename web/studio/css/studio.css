@@ -48,7 +48,7 @@ html, body { height: 100%; }
 .wizard { width: min(980px, 100%); display: grid; grid-template-columns: 1fr 340px; gap: 0; padding: 0; overflow: hidden; }
 .wizard .pane { padding: 28px; overflow: auto; max-height: calc(100vh - 40px); }
 .wizard .side { background: color-mix(in srgb, var(--fill) 60%, transparent); display: flex; flex-direction: column; min-height: 560px; }
-.wizard .side .phone { flex: 1; min-height: 420px; }
+.wizard .side .phone { flex: 1; min-height: 420px; contain: size; overflow: hidden; } /* the phone fits the panel; it never sets the panel's height */
 .steps-ind { display: flex; gap: 6px; margin-bottom: 18px; }
 .steps-ind i { height: 4px; flex: 1; border-radius: 2px; background: var(--fill-2); }
 .steps-ind i.on { background: var(--accent); }
@@ -958,6 +958,9 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 /* Debug area */
 .code-issues-head .dbg-toggle { display: inline-flex; border: 0; background: none; color: inherit; padding: 2px; cursor: pointer; border-radius: 5px; }
 .code-issues-head .dbg-toggle svg { width: 13px; height: 13px; }
+.code-issues-head .dbg-sum { white-space: nowrap; flex-shrink: 0; }
+.code-issues { container-type: inline-size; }
+@container (max-width: 440px) { .code-issues-head .btn-sm.btn-ghost > span { display: none; } } /* a narrow debug area keeps the Build icon, not its word */
 .code-issues-head { cursor: default; }
 .dbg-seg button { font-size: 11.5px; padding: 3px 10px; }
 .code-issues.open { min-height: 140px; }

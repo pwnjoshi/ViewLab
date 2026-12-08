@@ -3,6 +3,7 @@ import { h, icon } from "./icons.js";
 import { ACCENTS, DEVICES, TEMPLATES, bundleIdFor, makeProject } from "./model.js";
 import { deleteProject, duplicateProject, listProjects, loadProject, saveProject } from "./store.js";
 import { Preview } from "./render.js";
+import { LiveSwiftUI } from "./swiftui/live.js";
 import { appIcon, applyTheme, confirmSheet, cycleTheme, fullscreenButton, installButton, menu, sheet, symbolGrid, themeIcon, timeAgo, toast } from "./ui.js";
 import { exportProjectFile, exportSource, pickProjectFiles } from "./share.js";
 import { openEditor } from "./editor.js";
@@ -195,8 +196,16 @@ function newProjectWizard() {
     const refreshPreview = () => {
       const p = project();
       p.device = state.device; p.appearance = state.appearance;
-      if (!preview) preview = new Preview(phone, p, { mode: "interact", maxScale: 0.62 });
-      else preview.setProject(p, true);
+      // a code-only template (Xcode's App) shows what its ContentView.swift draws; the others show their designed screens
+      if (p.codeOnly && p.files?.["@content"]) {
+        if (preview && !(preview instanceof LiveSwiftUI)) { preview.destroy?.(); preview = null; phone.replaceChildren(); }
+        if (!preview) preview = new LiveSwiftUI(phone, { maxScale: 0.62, dark: () => state.appearance === "dark" || (state.appearance === "system" && matchMedia("(prefers-color-scheme: dark)").matches) });
+        preview.load(p.files["@content"], { keepState: false });
+      } else {
+        if (preview instanceof LiveSwiftUI) { preview.destroy?.(); preview = null; phone.replaceChildren(); }
+        if (!preview) preview = new Preview(phone, p, { mode: "interact", maxScale: 0.62 });
+        else preview.setProject(p, true);
+      }
       iconBox.replaceChildren(appIcon(p, 60), h("div", {}, h("b", { text: state.name || "My App" }),
         h("span", { class: "tiny muted", text: bundleIdFor(state.organization, state.name) })));
     };

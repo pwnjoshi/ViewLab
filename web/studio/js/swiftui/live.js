@@ -95,8 +95,8 @@ export class LiveSwiftUI {
     this.onStatus = onStatus;
     this.onLog = onLog;
     this.pv = new Preview(host, makeProject({ name: "Live", template: "blank" }), { mode: "interact", maxScale });
-    this.store = new Map();
-    /** @type {Map<string, { w: number, h: number }>} */ this.geoMeasured = new Map(); // GeometryReader sizes from the last layout        // @State storage: "path#name" → { v }
+    this.store = new Map();        // @State storage: "path#name" → { v }
+    /** @type {Map<string, { w: number, h: number }>} */ this.geoMeasured = new Map(); // GeometryReader sizes from the last layout
     this.nav = new Map();          // NavigationStack path → pushed entries
     this.sel = new Map();          // TabView / DisclosureGroup / Picker sheet state by path
     this.appeared = new Map();     // path → onDisappear action, for views that appeared last render
@@ -127,6 +127,9 @@ export class LiveSwiftUI {
 
   // ------------------------------------------------------------------ load and run
   /** Runs the source; returns { ok, error }. The phone keeps state across loads when the code still fits. */
+  /** Stops the app (timers and tasks check `api`) and empties the host. */
+  destroy() { this.api = null; this.pv.destroy(); }
+
   load(src, { keepState = true } = {}) {
     if (!keepState) { this.store.clear(); this.nav.clear(); this.sel.clear(); this.changes.clear(); }
     this.appeared.clear();
