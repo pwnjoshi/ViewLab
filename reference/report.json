@@ -1,7 +1,7 @@
 {
   "date": "2026-12-08",
-  "passed": 155,
-  "total": 155,
+  "passed": 192,
+  "total": 192,
   "results": [
     {
       "id": "text-basic",
@@ -1396,6 +1396,339 @@
       "unsupported": [],
       "area": "Swift language",
       "title": "an inout parameter",
+      "pass": true
+    },
+    {
+      "id": "swipe-delete",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "onDelete adds swipe to delete",
+      "pass": true
+    },
+    {
+      "id": "swipe-actions",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "swipeActions show their buttons",
+      "pass": true
+    },
+    {
+      "id": "list-badge",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": ".badge shows a count on a row",
+      "pass": true
+    },
+    {
+      "id": "lazyvstack-pinned",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "LazyVStack with a pinned section header",
+      "pass": true
+    },
+    {
+      "id": "foreach-range-id",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "ForEach over a struct array with id: \\.name",
+      "pass": true
+    },
+    {
+      "id": "stepper",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Stepper increments within its range",
+      "pass": true
+    },
+    {
+      "id": "picker-menu",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "a menu-style Picker shows its selection",
+      "pass": true
+    },
+    {
+      "id": "link-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Link shows its title",
+      "pass": true
+    },
+    {
+      "id": "progress-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "ProgressView with a label",
+      "pass": true
+    },
+    {
+      "id": "context-menu",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "contextMenu is accepted",
+      "pass": true
+    },
+    {
+      "id": "focus-state",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "@FocusState can be set from a button",
+      "pass": true
+    },
+    {
+      "id": "share-link",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "ShareLink shows its label",
+      "pass": true
+    },
+    {
+      "id": "environment-value",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "a custom EnvironmentValues key reaches a child",
+      "pass": true
+    },
+    {
+      "id": "state-init",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "a child's @State starts from its init",
+      "pass": true
+    },
+    {
+      "id": "observable-array",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "appending to an @Observable model's array",
+      "pass": true
+    },
+    {
+      "id": "published-sink",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Published change redraws an @ObservedObject view",
+      "pass": true
+    },
+    {
+      "id": "nav-back",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "the back button returns to the list",
+      "pass": true
+    },
+    {
+      "id": "nav-nested-push",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "pushing twice and popping to root through the path",
+      "pass": true
+    },
+    {
+      "id": "toolbar-placement",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "toolbar items in the leading and trailing places",
+      "pass": true
+    },
+    {
+      "id": "alert-textfield",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "an alert with a TextField",
+      "pass": true
+    },
+    {
+      "id": "scroll-reader",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "ScrollViewReader is accepted with scrollTo",
+      "pass": true
+    },
+    {
+      "id": "safe-area-inset",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "safeAreaInset puts a bar below the content",
+      "pass": true
+    },
+    {
+      "id": "hstack-text-baseline",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "Spacer(minLength:) keeps a gap",
+      "pass": true
+    },
+    {
+      "id": "fixed-size",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "fixedSize lets text go past a narrow frame",
+      "pass": true
+    },
+    {
+      "id": "swift-protocol-assoc",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a protocol with an associated type",
+      "pass": true
+    },
+    {
+      "id": "swift-extension-where",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "an extension constrained with where",
+      "pass": true
+    },
+    {
+      "id": "swift-indirect",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "an indirect enum evaluated recursively",
+      "pass": true
+    },
+    {
+      "id": "swift-zip",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "zip pairs two arrays",
+      "pass": true
+    },
+    {
+      "id": "swift-reduce-into",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "reduce(into:) counts letters",
+      "pass": true
+    },
+    {
+      "id": "swift-first-where",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "first(where:) and firstIndex(of:)",
+      "pass": true
+    },
+    {
+      "id": "swift-labeled-break",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a labelled break leaves the outer loop",
+      "pass": true
+    },
+    {
+      "id": "swift-repeat-while",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "repeat-while runs at least once",
+      "pass": true
+    },
+    {
+      "id": "swift-optional-map",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "Optional map and flatMap",
+      "pass": true
+    },
+    {
+      "id": "swift-string-index",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "String indices and prefix",
+      "pass": true
+    },
+    {
+      "id": "swift-escaping",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "an @escaping closure stored and called later",
+      "pass": true
+    },
+    {
+      "id": "swift-actor",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "an actor's method awaited from a task",
+      "pass": true
+    },
+    {
+      "id": "swift-switch-string",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "switch on a String with several patterns",
       "pass": true
     }
   ]

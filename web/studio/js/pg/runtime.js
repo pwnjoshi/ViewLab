@@ -23,6 +23,8 @@ enum Result<Success, Failure> {
         }
     }
 }
+protocol EnvironmentKey {}
+struct EnvironmentValues {}
 enum OutputFormatting { case prettyPrinted, sortedKeys, withoutEscapingSlashes }
 enum StringEncoding { case utf8, ascii, unicode }
 enum FloatingPointRoundingRule { case up, down, toNearestOrAwayFromZero, toNearestOrEven, towardZero, awayFromZero }
@@ -860,7 +862,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (s.v === undefined) return undefined;
         return fn.ret ? coerce(s.v, fn.ret, s.node, "return type") : s.v;
       }
-      if (s === BREAK || s === CONTINUE) fail(`'${s.signal}' is only allowed inside a loop`, fn.node);
+      if (s === BREAK || s === CONTINUE || s?.of) fail(`'${s.signal}' is only allowed inside a loop`, fn.node);
       throw s;
     }
     if (env.builder) return ui.group(env.builder);
@@ -1094,6 +1096,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     return ui.durationMs?.(v) ?? 0;
   }
 
+  /** a break or continue (`kind`) that this loop takes: an unlabelled one, or one naming its label */
+  function jump(x, kind, s) { return x === kind || (x?.of === kind && x.label === s.label); }
+
   function execBlock(stmts, env) {
     hoist(stmts, env);
     let defers = null;
@@ -1159,7 +1164,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           const cenv = new Env(env);
           if (!evalConds(s.conds, cenv)) break;
           try { execBlock(s.body, cenv); }
-          catch (x) { if (x === BREAK) break; if (x === CONTINUE) continue; throw x; }
+          catch (x) { if (jump(x, BREAK, s)) break; if (jump(x, CONTINUE, s)) continue; throw x; }
         }
         return;
       }
@@ -1167,7 +1172,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         for (;;) {
           tick(s);
           try { execBlock(s.body, new Env(env)); }
-          catch (x) { if (x === BREAK) break; if (x !== CONTINUE) throw x; }
+          catch (x) { if (jump(x, BREAK, s)) break; if (!jump(x, CONTINUE, s)) throw x; }
           if (!truthy(evalExpr(s.cond, env), s.cond)) break;
         }
         return;
@@ -1182,7 +1187,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           for (const [n, v, isLet] of binds) lenv.vars.set(n, { v: copyVal(v), isLet });
           if (s.where && !truthy(evalExpr(s.where, lenv), s.where)) continue;
           try { execBlock(s.body, lenv); }
-          catch (x) { if (x === BREAK) break; if (x === CONTINUE) continue; throw x; }
+          catch (x) { if (jump(x, BREAK, s)) break; if (jump(x, CONTINUE, s)) continue; throw x; }
         }
         return;
       }
@@ -1192,8 +1197,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (v !== undefined) record(s.line, v);
         throw Object.assign(new Return(v), { node: s.e ?? s });
       }
-      case "break": throw BREAK;
-      case "continue": throw CONTINUE;
+      case "break": throw s.label ? { signal: "break", label: s.label, of: BREAK } : BREAK;
+      case "continue": throw s.label ? { signal: "continue", label: s.label, of: CONTINUE } : CONTINUE;
       case "fallthrough": throw FALLTHROUGH;
       case "throw": {
         const v = evalExpr(s.e, env);
@@ -1328,7 +1333,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       try { execBlock(c.body, cenv); return; }
       catch (x) {
         if (x === FALLTHROUGH) { falling = true; continue; }
-        if (x === BREAK) return;
+        if (x === BREAK || (x?.of === BREAK && x.label === s.label)) return;
         throw x;
       }
     }
@@ -1816,6 +1821,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     switch (t.k) {
       case "id": {
         if (t.name === "_") return;
+        // _name = State(initialValue: …) in an init: the property wrapper's storage, which is the property here
+        if (ui && t.name[0] === "_" && t.name.length > 1 && !findBinding(t.name, env) && findBinding(t.name.slice(1), env)) return assignTo({ ...t, name: t.name.slice(1) }, v, env, node, valueNode);
         const f = findBinding(t.name, env);
         if (!f) lookup(t.name, env, t);
         if (f.member) {
@@ -2208,6 +2215,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (own) return callFunction(own, args, node, base);
     const a = args[0];
     if (!a) fail("Subscript needs an index", node);
+    // EnvironmentValues[Key.self]: a value set on it, else the key's defaultValue
+    if (base instanceof SStruct && base.def.name === "EnvironmentValues" && a.v instanceof SType && a.v.def) {
+      const k = `[${a.v.def.name}]`;
+      return base.fields.has(k) ? base.fields.get(k) : getMember(a.v, "defaultValue", node);
+    }
     if (base instanceof SArray) {
       if (a.v instanceof SRange) { const [lo, hi] = rangeBounds(a.v, base.items.length, node); return new SArray(base.items.slice(lo, hi)); }
       if (typeof a.v !== "bigint") fail(`Cannot subscript a value of type '${typeDesc(base)}' with an argument of type '${typeDesc(a.v)}'`, a.e);
@@ -2239,6 +2251,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (own) { callFunction(own, [...args, { label: null, v }], node, base); return; }
     if (userSubscript(base, "subscript")) fail("Cannot assign through subscript: subscript is get-only", node);
     const a = args[0];
+    if (base instanceof SStruct && base.def.name === "EnvironmentValues" && a?.v instanceof SType && a.v.def) { base.fields.set(`[${a.v.def.name}]`, v); return; }
     if (base instanceof SArray) {
       if (a.v instanceof SRange) {
         const [lo, hi] = rangeBounds(a.v, base.items.length, node);
@@ -2979,7 +2992,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   function toError(e) {
     if (e instanceof SwiftError) return { message: e.message, line: e.line, col: e.col, kind: e.kind };
     if (e instanceof Thrown) return { message: `An error was thrown and was not caught: ${describe(e.v, true)}`, line: e.node?.line ?? 0, col: e.node?.col ?? 0, kind: "runtime" };
-    if (e === BREAK || e === CONTINUE) return { message: `'${e.signal}' is only allowed inside a loop`, line: 0, col: 0, kind: "compile" };
+    if (e === BREAK || e === CONTINUE || e?.of === BREAK || e?.of === CONTINUE) return { message: `'${e.signal}' is only allowed inside a loop`, line: 0, col: 0, kind: "compile" };
     if (e instanceof Return) return { message: "'return' outside a function: top-level code can't return", line: e.node?.line ?? 0, col: e.node?.col ?? 0, kind: "compile" };
     if (e instanceof RangeError) return { message: "Stack overflow: the recursion is too deep for the Playground", line: 0, col: 0, kind: "runtime" };
     if (e === NILCHAIN) return { message: "Optional chaining used outside an expression", line: 0, col: 0, kind: "compile" };

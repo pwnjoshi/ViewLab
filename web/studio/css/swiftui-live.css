@@ -105,6 +105,16 @@
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
   background-position: right 7px center, right 2px center; background-size: 5px 5px; background-repeat: no-repeat; }
 .ios .sui-select option { color: #000; }
+.ios .sui-swipeable .sui-swipe-tray { transition: visibility 0s 0.25s; } /* hidden once the row has slid shut */
+.ios .sui-swipeable:not(.open):not(.dragging) .sui-swipe-tray { visibility: hidden; }
+.ios .sui-swipeable:is(.open, .dragging) .sui-swipe-tray { transition-delay: 0s; }
+.ios .sui-section-plain { display: flex; flex-direction: column; align-items: stretch; }
+.ios .sui-section-plain-head.pinned { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+.ios .sui-menu-pick { position: relative; display: inline-flex; align-items: center; gap: 4px; color: var(--label-2); max-width: 60%; min-width: 0; }
+.ios .sui-menu-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ios .sui-menu-pick .sui-select { position: absolute; inset: 0; width: 100%; max-width: none; opacity: 0; padding: 0; }
+.ios .sui-menu-pick:has(.sui-select:disabled) { opacity: 0.4; }
+.ios .sui-menu-pick:has(.sui-select:focus-visible) { outline: 2px solid var(--tint, #0a84ff); outline-offset: 2px; border-radius: 4px; }
 .ios .sui-date, .ios .sui-color { border: 0; border-radius: 8px; background: var(--fill-ios); color: var(--label); font: inherit; padding: 4px 8px; }
 .ios .sui-color { width: 34px; height: 34px; padding: 2px; border-radius: 50%; }
 .ios .sui-inline-picker { display: flex; flex-direction: column; width: 100%; }

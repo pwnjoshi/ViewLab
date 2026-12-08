@@ -243,6 +243,8 @@ export class LiveSwiftUI {
             if (name === "withAnimation" && an !== NIL) self.pendingAnim = an === undefined ? { ...DEFAULT_TIMING } : animTiming(an);
             return f ? self.api.call(f.v) : undefined;
           });
+          // State(initialValue:) / State(wrappedValue:) and friends, assigned to _name in an init: the starting value itself
+          case "State": case "StateObject": case "ObservedObject": return new SBuiltin(name, (args) => args[0]?.v);
           case "NavigationPath": return new SBuiltin(name, () => new SArray([]));
           case "CGFloat": return new SBuiltin(name, (args) => Number(args[0]?.v ?? 0));
           case "Path": return new SBuiltin("Path", (args) => {
@@ -321,6 +323,15 @@ export class LiveSwiftUI {
             return new SBuiltin(name, (args) => new SView("__pathview", [{ label: null, v }], [{ name, args: args.map((a) => ({ label: a.label ?? null, v: a.v })) }]));
           }
           if (v.path[0] === "__rect") return rectMember(v, name);
+          if (v.path[0] === "__scrollProxy" && name === "scrollTo") return new SBuiltin(name, (args) => {
+            const id = self.idKey(args[0]?.v), anchor = symName(args.find((a) => a.label === "anchor")?.v);
+            const go = () => {
+              const el = [...(self.screen?.querySelectorAll("[data-sid]") ?? [])].find((e) => /** @type {HTMLElement} */ (e).dataset.sid === id);
+              el?.scrollIntoView({ block: anchor === "top" ? "start" : anchor === "bottom" ? "end" : anchor === "center" ? "center" : "nearest", behavior: self.pendingAnim ? "smooth" : "auto" });
+            };
+            requestAnimationFrame(go); // after the redraw this action causes
+            return undefined;
+          });
           if (v.path[0] === "__gctx") return gctxMember(v, name, self);
           if ((v.path[0] === "CGSize" || v.path[0] === "CGPoint") && v.path[1] === "zero" && v.path.length === 2 && ["width", "height", "x", "y"].includes(name)) return 0;
           if (v.path[0] === "__gesture") {
@@ -586,7 +597,11 @@ export class LiveSwiftUI {
       } else if (mods.includes("@Environment") || mods.includes("@EnvironmentObject")) {
         const a = String(args["@Environment"] ?? "");
         let val = /** @type {any} */ (NIL);
-        if (/dismiss$/.test(a)) val = new SBuiltin("dismiss", () => { ctx.dismiss?.(); return undefined; });
+        const kp = /^\\\.(\w+)$/.exec(a)?.[1];
+        const envDef = kp ? this.api?.typeDefs.get("EnvironmentValues") : null;
+        if (kp && ctx.envKV?.has(kp)) val = ctx.envKV.get(kp);
+        else if (kp && envDef && (envDef.computed?.has(kp) || envDef.stored?.some((x) => x.name === kp))) val = this.run(() => this.api.getMember(new SStruct(envDef), kp));
+        else if (/dismiss$/.test(a)) val = new SBuiltin("dismiss", () => { ctx.dismiss?.(); return undefined; });
         else if (/colorScheme$/.test(a)) val = new SSym([this.screen.classList.contains("dark") ? "dark" : "light"]);
         else if (/horizontalSizeClass|verticalSizeClass/.test(a)) val = new SSym(["compact"]);
         else if (/isPresented$/.test(a)) val = !!ctx.dismiss;
@@ -672,7 +687,11 @@ export class LiveSwiftUI {
   contextMods(v, ctx) {
     let c = ctx;
     for (const m of v.mods) {
-      if (m.name === "environment" || m.name === "environmentObject") {
+      if (m.name === "environment" && m.args.length === 2 && m.args[0].v instanceof SBuiltin && m.args[0].v.name.startsWith("\\")) {
+        // .environment(\.key, value): the value @Environment(\.key) reads below
+        const kp = m.args[0].v.name.split(".").pop();
+        c = { ...c, envKV: new Map(c.envKV ?? []) }; c.envKV.set(kp, m.args[1].v);
+      } else if (m.name === "environment" || m.name === "environmentObject") {
         let val = m.args[m.args.length - 1]?.v;
         if (val instanceof SBox) val = val.get();
         if (val instanceof SObject) { c = { ...c, env: new Map(c.env) }; c.env.set(val.def.name, val); }
@@ -689,6 +708,9 @@ export class LiveSwiftUI {
     }
     return c;
   }
+
+  /** a value used as an .id or scrollTo target, as a string to compare */
+  idKey(v) { if (v instanceof SOpt) v = v.v; return typeof v === "string" ? `s:${v}` : typeof v === "bigint" || typeof v === "number" ? `n:${Number(v)}` : `d:${this.api?.describe(v) ?? String(v)}`; }
 
   // ------------------------------------------------------------------ base views
   base(v, ctx) {
@@ -715,9 +737,19 @@ export class LiveSwiftUI {
         if (ctx.labelStyle === "titleOnly") return h("span", { class: "sui-hstack", style: { gap: "8px" } }, ...title);
         return h("span", { class: "sui-label" }, ic, ...title);
       }
-      case "VStack": case "LazyVStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v", a("alignment"), a("spacing"));
+      case "VStack": case "LazyVStack": {
+        // LazyVStack(pinnedViews: [.sectionHeaders]): its sections' headers stick to the top while their rows scroll
+        const pins = a("pinnedViews"), pinned = pins instanceof SArray && pins.items.some((p) => symName(p) === "sectionHeaders");
+        return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), pinned ? { ...ctx, pinHeaders: true } : ctx, "v", a("alignment"), a("spacing"));
+      }
       case "HStack": case "LazyHStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "h", a("alignment"), a("spacing"));
       case "ZStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "z", a("alignment"), null);
+      case "ScrollViewReader": {
+        // the content gets a proxy whose scrollTo(id) scrolls the view marked .id(id) into sight
+        const proxy = new SSym(["__scrollProxy"]);
+        const kids = this.flat(this.builder(closure(null), [proxy]));
+        return kids.length === 1 ? this.view(kids[0], ctx) : this.stackOf(kids, ctx, "v", null, null, "sui-group");
+      }
       case "Group": return this.stackOf(this.flat(this.builder(closure(null))), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group");
       case "Spacer": { const min = num(a("minLength")); const el = h("div", { class: "sui-spacer" }); if (min !== null) el.style.setProperty("--min", `${min}px`); return el; }
       case "Divider": return h("div", { class: "sui-divider" });
@@ -731,7 +763,18 @@ export class LiveSwiftUI {
       }
       case "ScrollView": return this.scrollView(v, ctx);
       case "List": case "Form": return this.list(v, ctx);
-      case "Section": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v");
+      case "Section": {
+        // outside a List or Form: the header, the content and the footer, one above the other
+        const inner = { ...ctx, pinHeaders: false };
+        const part = (label) => { const f = closure(label); return f ? this.flat(this.builder(f)).map((k, i) => this.view(k, { ...inner, path: `${ctx.path}.${label}${i}` })) : []; };
+        const title = a(null, 0);
+        const head = typeof title === "string" ? [h("div", { class: "sui-text", text: title })] : part("header");
+        const body = this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), inner, "v");
+        const foot = part("footer");
+        if (!head.length && !foot.length) return body;
+        const headEl = head.length ? h("div", { class: `sui-section-plain-head${ctx.pinHeaders ? " pinned" : ""}` }, ...head) : null;
+        return h("div", { class: "sui-vstack sui-section-plain" }, headEl, body, ...foot);
+      }
       case "ForEach": return this.stackOf(this.forEach(v, ctx).map((x) => x.el), ctx, ctx.axis === "h" ? "h" : "v", null, null, "sui-group sui-foreach", true);
       case "NavigationStack": case "NavigationView": case "NavigationSplitView": return this.navStack(v, ctx);
       case "NavigationLink": return this.navLink(v, ctx);
@@ -1209,9 +1252,10 @@ export class LiveSwiftUI {
     const set = (x) => { row.style.setProperty("--dx", `${x}px`); };
     row.addEventListener("pointerdown", (e) => { if (/** @type {HTMLElement} */ (e.target).closest(".sui-swipe-btn")) return; x0 = e.clientX; dx = 0; });
     row.addEventListener("pointermove", (e) => { if (x0 === null) return; dx = Math.min(0, e.clientX - x0 + (open ? -tray.offsetWidth : 0)); if (Math.abs(e.clientX - x0) > 6) { row.classList.add("dragging"); set(dx); } });
-    const end = () => { if (x0 === null) return; x0 = null; row.classList.remove("dragging"); open = dx < -40; set(open ? -tray.offsetWidth : 0); };
+    // a closed tray's buttons are hidden, so Tab and screen readers don't reach a button you can't see
+    const end = () => { if (x0 === null) return; x0 = null; row.classList.remove("dragging"); open = dx < -40; row.classList.toggle("open", open); set(open ? -tray.offsetWidth : 0); };
     row.addEventListener("pointerup", end); row.addEventListener("pointerleave", end);
-    row.addEventListener("contextmenu", (e) => { e.preventDefault(); open = !open; set(open ? -tray.offsetWidth : 0); });
+    row.addEventListener("contextmenu", (e) => { e.preventDefault(); open = !open; row.classList.toggle("open", open); set(open ? -tray.offsetWidth : 0); });
   }
 
   grid(v, ctx) {
@@ -1447,7 +1491,9 @@ export class LiveSwiftUI {
       opts.map((o, i) => h("option", { value: String(i), text: o.el.textContent, selected: i === idx })));
     if (idx < 0) select.append(h("option", { value: "-1", text: "", selected: true }));
     select.onchange = () => choose(Number(select.value));
-    return h("label", { class: "sui-control sui-grow-w" }, label && !ctx.labelsHidden ? h("span", { class: "sui-text grow", text: label }) : h("span", { class: "grow" }), select);
+    // as iOS draws a menu picker: the chosen option and ⌃⌄, with the system menu under a tap
+    const pick = h("span", { class: "sui-menu-pick" }, h("span", { class: "sui-menu-value", text: idx >= 0 ? opts[idx].el.textContent : "" }), icon("chevron.up.chevron.down", { size: 13, weight: 2.2 }), select);
+    return h("label", { class: "sui-control sui-grow-w" }, label && !ctx.labelsHidden ? h("span", { class: "sui-text grow", text: label }) : h("span", { class: "grow" }), pick);
   }
 
   datePicker(v, ctx) {
@@ -1967,7 +2013,7 @@ export class LiveSwiftUI {
         case "imageScale": cur.style.fontSize = { small: "0.8em", medium: "1em", large: "1.3em" }[symName(a0)] ?? ""; break;
         case "symbolRenderingMode": case "symbolVariant": case "renderingMode": break;
         case "tag": cur.__tag = a0; break;
-        case "id": break;
+        case "id": cur.dataset.sid = this.idKey(a0); break; // ScrollViewReader's scrollTo finds it
         case "disabled": if (truthy(a0)) { cur.classList.add("sui-disabled"); cur.querySelectorAll("button, input, select, textarea").forEach((x) => (/** @type {HTMLButtonElement} */ (x).disabled = true)); } break;
         case "onTapGesture": {
           const f = m.args.find((x) => x.v instanceof SFunc)?.v;

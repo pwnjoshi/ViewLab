@@ -132,6 +132,31 @@ async function runCase(c) {
         if (!f) { failures.push(`no text field "${ch.type.into}"`); break; }
         f.focus(); f.value = ch.type.text; f.dispatchEvent(new InputEvent("input", { bubbles: true, data: ch.type.text, inputType: "insertText" })); f.dispatchEvent(new Event("change", { bubbles: true })); await wait(150);
       }
+      else if (ch.swipe) {
+        // a finger swipe right-to-left across the row holding this text
+        const e = /** @type {HTMLElement} */ (byText(ch.swipe));
+        if (!e) { failures.push(`cannot swipe "${ch.swipe}": not shown`); break; }
+        const r = e.getBoundingClientRect(), sc = scale(), x = r.left + r.width / 2 + 60 * sc, y = r.top + r.height / 2;
+        const fire = (t, el, dx) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: x + dx * sc, clientY: y, button: 0, pointerId: 1 }));
+        fire("pointerdown", e, 0);
+        // a finger that stays on the row: the moves and the lift reach it
+        for (let i = 1; i <= 8; i++) { fire("pointermove", e, -15 * i); await wait(16); }
+        fire("pointerup", e, -120); await wait(250);
+      }
+      else if (ch.step) {
+        // the + or − of the Stepper whose label is this text
+        let e = byText(ch.step.label), btn = null;
+        const want = ch.step.dir === "+" ? /increment|\+|plus/i : /decrement|−|-|minus/i;
+        for (; e && e !== host && !btn; e = e.parentElement) btn = [...e.querySelectorAll("button")].find((b) => want.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) ?? null;
+        if (!btn) { failures.push(`no ${ch.step.dir} next to "${ch.step.label}"`); break; }
+        click(/** @type {HTMLElement} */ (btn)); await wait(150);
+      }
+      else if (ch.back) {
+        const b = /** @type {HTMLElement | null} */ (host.querySelector(".sui-back, [aria-label=Back]"));
+        if (!b) { failures.push("no back button"); break; }
+        click(b); await wait(150);
+      }
+      else if (ch.wider) { const [t, w] = ch.wider; const b = box(t); if (b.w < w) failures.push(`"${t}" is ${b.w.toFixed(0)} wide, expected at least ${w}`); }
       else if (ch.wait) await wait(ch.wait);
     } catch (e) { failures.push(String(e?.message ?? e)); }
   }
@@ -145,7 +170,7 @@ for (const c of cases) {
   try { r = await page.evaluate(runCase, c); } catch (e) { r = { id: c.id, error: String(e?.message ?? e).split("\n")[0], failures: ["the case crashed"], unsupported: [] }; }
   const pass = !r.failures.length;
   results.push({ ...r, area: c.area, title: c.title, pass });
-  console.log(`${pass ? "PASS" : "FAIL"}  ${c.id.padEnd(22)} ${pass ? "" : r.failures.join("; ")}`);
+  console.log(`${pass ? "PASS" : "FAIL"}  ${c.id.padEnd(22)} ${pass ? "" : r.failures.join("; ")}${r.error ? ` [${r.error}]` : ""}`);
 }
 await browser.close();
 stop();

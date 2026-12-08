@@ -264,6 +264,19 @@ import Foundation
 print(String(format: "%.1f %.0f %.0f %.2f %05.1f", 2.25, 0.5, 1.5, 1.005, 3.14159))
 `, "2.2 0 2 1.00 003.1\n");
 
+t("labelled break and continue", String.raw`
+var found = ""
+outer: for i in 1...4 {
+    for j in 1...4 {
+        if j > i { continue outer }
+        if i * j == 6 { found = "\(i)x\(j)"; break outer }
+    }
+}
+var n = 0
+loop: while true { n += 1; switch n { case 3: break loop; default: continue loop } }
+print(found, n)
+`, "3x2 3\n");
+
 // PG_DUMP=<dir>: write the programs and expected output as files, to check them with the real Swift compiler
 if (process.env.PG_DUMP) {
   const { writeFileSync, mkdirSync } = await import("node:fs");

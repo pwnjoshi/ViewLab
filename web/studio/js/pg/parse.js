@@ -294,6 +294,11 @@ class Parser {
   }
 
   statement() {
+    // outer: for … — a label that break outer / continue outer name
+    if (this.tok.t === "id" && this.peek().v === ":" && ["for", "while", "repeat", "switch", "if", "do"].includes(this.peek(2).v)) {
+      const label = this.tok.v; this.next(); this.next();
+      return { ...this.statement(), label };
+    }
     const t = this.tok, at = this.at();
     // attributes and modifiers
     const mods = new Set();
@@ -372,8 +377,7 @@ class Parser {
         const e = this.tok.nl || this.is("}") || this.is(";") || this.tok.t === "eof" ? null : this.parseExpr();
         return { k: "return", e, ...at };
       }
-      case "break": this.next(); if (this.isName() && !this.tok.nl) this.next(); return { k: "break", ...at };
-      case "continue": this.next(); if (this.isName() && !this.tok.nl) this.next(); return { k: "continue", ...at };
+      case "break": case "continue": { this.next(); let label = null; if (this.isName() && !this.tok.nl) { label = this.tok.v; this.next(); } return { k: t.v, label, ...at }; }
       case "fallthrough": this.next(); return { k: "fallthrough", ...at };
       case "throw": this.next(); return { k: "throw", e: this.parseExpr(), ...at };
       case "defer": this.next(); return { k: "defer", body: this.block(), ...at };
