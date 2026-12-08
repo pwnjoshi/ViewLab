@@ -38,12 +38,41 @@ export class CodeEditor {
     this.map = null;
     /** @type {[number, number][] | null} uses tinted while renaming */
     this.renaming = null;
+    /** @type {{anchor: number, head: number}[]} extra cursors; the textarea's own selection is the main one */
+    this.extra = [];
+    this.multiEdit = false;
     /** @type {any} */ (this.el).__editor = this; // tests and tools reach the editor from its element
 
     this.ta.value = opts.value ?? "";
     this.ta.addEventListener("input", (e) => this.#onInput(e));
     this.ta.addEventListener("keydown", (e) => this.#onKey(e));
+    this.ta.addEventListener("mousedown", (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const a = this.ta.selectionStart, b = this.ta.selectionEnd;
+        const dir = this.ta.selectionDirection === "backward";
+        this.extra.push({ anchor: dir ? b : a, head: dir ? a : b });
+      } else if (this.extra.length && !e.shiftKey) { this.extra = []; }
+    });
+    this.ta.addEventListener("paste", (e) => {
+      if (!this.extra.length || this.ta.readOnly) return;
+      e.preventDefault();
+      const text = (e.clipboardData?.getData("text/plain") ?? "").replace(/\r\n/g, "\n");
+      const parts = text.split("\n");
+      const n = this.extra.length + 1;
+      // one line per cursor when the counts match (as after copying with the same cursors)
+      this.#multiApply((r, i) => ({ from: r.from, to: r.to, text: parts.length === n ? parts[i] : text }));
+    });
+    for (const kind of ["copy", "cut"]) {
+      this.ta.addEventListener(kind, (e) => {
+        if (!this.extra.length) return;
+        e.preventDefault();
+        const rs = this.#ranges();
+        e.clipboardData?.setData("text/plain", rs.map((r) => this.ta.value.slice(r.from, r.to)).join("\n"));
+        if (kind === "cut" && !this.ta.readOnly) this.#multiApply((r) => ({ from: r.from, to: r.to, text: "" }));
+      });
+    }
     this.ta.addEventListener("click", (e) => {
+      if (e.altKey && this.extra.length) { this.#dedupe(); this.render(); return; }
       this.closeCompletions(); this.mark = null; this.#cursorMoved();
       if (e.ctrlKey || e.metaKey) this.goToDefinition(); // Ctrl/⌘+click jumps to the declaration
     });
@@ -295,6 +324,21 @@ export class CodeEditor {
       const lv = Math.floor((lines[activeBlock[0] - 1].match(/^ */)?.[0].length ?? 0) / UNIT.length);
       deco.append(h("div", { class: "ce-guide-on", style: { top: activeBlock[0] * this.lh + "px", height: (activeBlock[1] - activeBlock[0] - 1) * this.lh + "px", left: 8 + lv * step + "px" } }));
     }
+    // extra cursors and their selections
+    for (const c of this.extra) {
+      const a = Math.min(c.anchor, c.head), b = Math.max(c.anchor, c.head);
+      if (b > a) {
+        let p = a;
+        while (p < b) {
+          const ls = text.lastIndexOf("\n", p - 1) + 1, le = text.indexOf("\n", p), end = Math.min(b, le < 0 ? text.length : le);
+          const row = text.slice(0, ls).split("\n").length - 1;
+          deco.append(h("div", { class: "ce-msel", style: { top: row * this.lh + "px", left: 8 + (p - ls) * this.cw + "px", width: Math.max(0.5, end - p + (end < b ? 0.5 : 0)) * this.cw + "px", height: this.lh + "px" } }));
+          p = end + 1;
+        }
+      }
+      const ls = text.lastIndexOf("\n", c.head - 1) + 1, row = text.slice(0, ls).split("\n").length - 1;
+      deco.append(h("div", { class: "ce-mcaret", style: { top: row * this.lh + "px", left: 8 + (c.head - ls) * this.cw + "px", height: this.lh + "px" } }));
+    }
     this.deco.replaceChildren(deco);
     this.#layout();
     this.#drawMap();
@@ -439,6 +483,168 @@ export class CodeEditor {
     if (out === v.slice(s, e)) return;
     this.#replace(s, e, out, whole ? Math.min(this.ta.selectionStart, s + out.length) : s, whole ? null : s + out.length);
   }
+  // ---------- Multiple cursors ----------
+  /** All cursors, main one included, as sorted {from, to, anchor, head, main}. */
+  #ranges() {
+    const ta = this.ta, back = ta.selectionDirection === "backward";
+    const all = [{ anchor: back ? ta.selectionEnd : ta.selectionStart, head: back ? ta.selectionStart : ta.selectionEnd, main: true }, ...this.extra.map((c) => ({ ...c, main: false }))];
+    return all.map((c) => ({ ...c, from: Math.min(c.anchor, c.head), to: Math.max(c.anchor, c.head) })).sort((x, y) => x.from - y.from || x.to - y.to);
+  }
+  /** Drops cursors that sit on or inside another one. */
+  #dedupe() {
+    const rs = this.#ranges(), keep = [];
+    for (const r of rs) {
+      const last = keep[keep.length - 1];
+      if (last && r.from <= last.to && (r.from < last.to || r.to === r.from && last.to === r.from)) {
+        if (r.main) { keep[keep.length - 1] = { ...r, from: Math.min(r.from, last.from), to: Math.max(r.to, last.to) }; }
+        else last.to = Math.max(last.to, r.to);
+        continue;
+      }
+      keep.push(r);
+    }
+    this.#setRanges(keep);
+  }
+  #setRanges(rs) {
+    const main = rs.find((r) => r.main) ?? rs[0];
+    this.extra = rs.filter((r) => r !== main).map((r) => ({ anchor: r.anchor, head: r.head }));
+    const back = main.head < main.anchor;
+    this.ta.setSelectionRange(Math.min(main.anchor, main.head), Math.max(main.anchor, main.head), back ? "backward" : "forward");
+  }
+  /**
+   * One edit at every cursor, as one undo step. fn(range, index) gives {from, to, text}
+   * (the text replacing from..to); each cursor then sits after its inserted text.
+   * @param {(r: {from: number, to: number, anchor: number, head: number, main: boolean}, i: number) => {from: number, to: number, text: string}} fn
+   */
+  #multiApply(fn) {
+    const v = this.ta.value;
+    const rs = this.#ranges();
+    const edits = rs.map((r, i) => ({ ...fn(r, i), main: r.main }));
+    // edits must not overlap (two cursors deleting the same character)
+    const ok = [];
+    for (const e of edits) { const last = ok[ok.length - 1]; if (last && e.from < last.to) continue; ok.push(e); }
+    const lo = ok[0].from, hi = ok[ok.length - 1].to;
+    let out = "", at = lo, shift = 0;
+    const next = [];
+    for (const e of ok) {
+      out += v.slice(at, e.from) + e.text;
+      at = e.to;
+      const pos = e.from + shift + e.text.length;
+      next.push({ anchor: pos, head: pos, from: pos, to: pos, main: e.main });
+      shift += e.text.length - (e.to - e.from);
+    }
+    out += v.slice(at, hi);
+    this.multiEdit = true;
+    try { this.#replace(lo, hi, out); } finally { this.multiEdit = false; }
+    if (!next.some((r) => r.main)) next[0].main = true;
+    this.#setRanges(next);
+    this.#dedupe();
+    this.render();
+    this.#ensureCaretVisible();
+  }
+  /** Moves every cursor; with extend, the selections grow instead. */
+  #multiMove(key, extend) {
+    const v = this.ta.value;
+    const lineStart = (p) => v.lastIndexOf("\n", p - 1) + 1;
+    const lineEnd = (p) => { const i = v.indexOf("\n", p); return i < 0 ? v.length : i; };
+    const rs = this.#ranges().map((r) => {
+      let h = r.head;
+      const collapsed = r.from === r.to;
+      if (!extend && !collapsed && (key === "ArrowLeft" || key === "ArrowRight")) h = key === "ArrowLeft" ? r.from : r.to;
+      else if (key === "ArrowLeft") h = Math.max(0, h - 1);
+      else if (key === "ArrowRight") h = Math.min(v.length, h + 1);
+      else if (key === "Home") { const ls = lineStart(h), ind = ls + (v.slice(ls).match(/^[ \t]*/)?.[0].length ?? 0); h = h === ind ? ls : ind; }
+      else if (key === "End") h = lineEnd(h);
+      else if (key === "ArrowUp" || key === "ArrowDown") {
+        const ls = lineStart(h), col = h - ls;
+        if (key === "ArrowUp") { if (ls === 0) h = 0; else { const ps = lineStart(ls - 1); h = Math.min(ps + col, ls - 1); } }
+        else { const le = lineEnd(h); if (le >= v.length) h = v.length; else { const ns = le + 1; h = Math.min(ns + col, lineEnd(ns)); } }
+      }
+      return { ...r, anchor: extend ? r.anchor : h, head: h };
+    });
+    this.#setRanges(rs);
+    this.#dedupe();
+    this.render();
+  }
+  /** A new cursor on the line above or below the outermost one, at the same column. */
+  addCursorVertical(dir) {
+    const v = this.ta.value, rs = this.#ranges();
+    const edge = dir < 0 ? rs[0] : rs[rs.length - 1];
+    const ls = v.lastIndexOf("\n", edge.head - 1) + 1, col = edge.head - ls;
+    let ns;
+    if (dir < 0) { if (ls === 0) return; ns = v.lastIndexOf("\n", ls - 2) + 1; }
+    else { const le = v.indexOf("\n", edge.head); if (le < 0) return; ns = le + 1; }
+    const ne = v.indexOf("\n", ns), lineLen = (ne < 0 ? v.length : ne) - ns;
+    const p = ns + Math.min(col, lineLen);
+    this.#setRanges([...rs, { anchor: p, head: p, from: p, to: p, main: false }]);
+    this.#dedupe();
+    this.render();
+  }
+  /** Ctrl/⌘+Shift+D: selects the word, then adds the next match of the selection as a cursor. With all, every match. */
+  addNextOccurrence(all = false) {
+    const v = this.ta.value, ta = this.ta;
+    if (ta.selectionStart === ta.selectionEnd && !this.extra.length) {
+      const w = this.wordAtCaret();
+      if (!w) return;
+      ta.setSelectionRange(w.start, w.end);
+      if (!all) { this.render(); return; }
+    }
+    const rs = this.#ranges();
+    const main = rs.find((r) => r.main);
+    const needle = v.slice(main.from, main.to);
+    if (!needle) return;
+    const word = /^\w+$/.test(needle);
+    const isHit = (i) => !word || (!/\w/.test(v[i - 1] ?? "") && !/\w/.test(v[i + needle.length] ?? ""));
+    const taken = new Set(rs.map((r) => r.from));
+    const hits = [];
+    for (let i = v.indexOf(needle); i >= 0; i = v.indexOf(needle, i + 1)) if (isHit(i)) hits.push(i);
+    if (all) {
+      const add = hits.filter((i) => !taken.has(i)).map((i) => ({ anchor: i, head: i + needle.length, from: i, to: i + needle.length, main: false }));
+      this.#setRanges([...rs, ...add]);
+      this.#flash(`${hits.length} cursors`);
+    } else {
+      const lastTo = Math.max(...rs.map((r) => r.from));
+      const nextAt = hits.find((i) => i > lastTo && !taken.has(i)) ?? hits.find((i) => !taken.has(i));
+      if (nextAt === undefined) { this.#flash("No more matches"); return; }
+      // the new match becomes the main cursor, so the view follows it
+      const moved = rs.map((r) => ({ ...r, main: false }));
+      this.#setRanges([...moved, { anchor: nextAt, head: nextAt + needle.length, from: nextAt, to: nextAt + needle.length, main: true }]);
+    }
+    this.#dedupe();
+    this.render();
+    this.#ensureCaretVisible();
+  }
+  /** Keys while there are extra cursors. Returns true when handled. */
+  #multiKey(e) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Escape") { e.preventDefault(); this.extra = []; this.render(); return true; }
+    if (/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key) && !mod && !e.altKey) { e.preventDefault(); this.#multiMove(e.key, e.shiftKey); return true; }
+    if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      const v = this.ta.value, back = e.key === "Backspace";
+      this.#multiApply((r) => {
+        if (r.from !== r.to) return { from: r.from, to: r.to, text: "" };
+        if (mod || e.altKey) { // a whole word
+          let p = r.from;
+          if (back) { while (p > 0 && /\s/.test(v[p - 1]) && v[p - 1] !== "\n") p--; while (p > 0 && /\w/.test(v[p - 1])) p--; if (p === r.from) p = Math.max(0, p - 1); return { from: p, to: r.from, text: "" }; }
+          while (p < v.length && /\s/.test(v[p]) && v[p] !== "\n") p++; while (p < v.length && /\w/.test(v[p])) p++; if (p === r.from) p = Math.min(v.length, p + 1); return { from: r.from, to: p, text: "" };
+        }
+        return back ? { from: Math.max(0, r.from - 1), to: r.from, text: "" } : { from: r.from, to: Math.min(v.length, r.from + 1), text: "" };
+      });
+      return true;
+    }
+    if (e.key === "Enter" && !mod) {
+      e.preventDefault();
+      const v = this.ta.value;
+      this.#multiApply((r) => { const ls = v.lastIndexOf("\n", r.from - 1) + 1; return { from: r.from, to: r.to, text: "\n" + (v.slice(ls).match(/^[ \t]*/)?.[0] ?? "") }; });
+      return true;
+    }
+    if (e.key === "Tab" && !mod && !e.shiftKey) { e.preventDefault(); this.#multiApply((r) => ({ from: r.from, to: r.to, text: UNIT })); return true; }
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); this.#multiApply((r) => ({ from: r.from, to: r.to, text: e.key })); return true; }
+    // select all, undo and other commands act on the main cursor only
+    if (mod && !e.shiftKey && !e.altKey && /^[azy]$/i.test(e.key)) { this.extra = []; this.render(); }
+    return false;
+  }
+
   /** Format Document (Shift+Alt+F): tidies indentation, spacing and blank lines in one undo step. */
   formatDocument() {
     const ta = this.ta, v = ta.value;
@@ -515,12 +721,14 @@ export class CodeEditor {
 
   // ---------- events ----------
   #onInput(e) {
+    if (this.extra.length && !this.multiEdit) this.extra = [];
     this.render();
     this.#ensureCaretVisible();
     this.opts.onChange?.(this.value);
     this.opts.onCursor?.(this.cursor().line, this.cursor().col);
     if (this.find) this.#findRun(false);
-    if (e?.inputType === "insertText" && /[A-Za-z0-9_.$]/.test(e.data ?? "")) this.openCompletions(false);
+    if (this.multiEdit || this.extra.length) this.closeCompletions(); // one popup cannot serve many cursors
+    else if (e?.inputType === "insertText" && /[A-Za-z0-9_.$]/.test(e.data ?? "")) this.openCompletions(false);
     else if (e?.inputType?.startsWith("delete") && this.popup) this.openCompletions(false);
     else this.closeCompletions();
   }
@@ -757,6 +965,11 @@ export class CodeEditor {
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); this.#accept(); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.closeCompletions(); return; }
     }
+    // Multiple cursors: Ctrl/⌘+Shift+D next match, Ctrl/⌘+Shift+L all matches, Ctrl/⌘+Alt+↑/↓ a cursor above/below, Alt+click
+    if (mod && e.shiftKey && !e.altKey && e.code === "KeyD") { e.preventDefault(); this.addNextOccurrence(false); return; }
+    if (mod && e.shiftKey && !e.altKey && e.code === "KeyL") { e.preventDefault(); this.addNextOccurrence(true); return; }
+    if (mod && e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); this.addCursorVertical(e.key === "ArrowUp" ? -1 : 1); return; }
+    if (this.extra.length && !this.popup && this.#multiKey(e)) return;
     // Find (Ctrl/⌘F), Find and Replace (Ctrl+H / ⌥⌘F), next/previous match (F3, Ctrl/⌘G, with Shift for previous)
     if (mod && !e.altKey && e.key.toLowerCase() === "f") { e.preventDefault(); this.openFind(false); return; }
     if ((e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "h") || (e.metaKey && e.altKey && e.code === "KeyF")) { e.preventDefault(); this.openFind(true); return; }

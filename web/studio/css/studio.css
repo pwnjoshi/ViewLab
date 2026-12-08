@@ -884,6 +884,10 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .ce-find-btn:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
 .ce-find-btn.opt { font: 600 11.5px var(--mono); }
 .ce-find-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.ce-msel { position: absolute; background: color-mix(in srgb, var(--accent) 24%, transparent); border-radius: 2px; }
+.ce-mcaret { position: absolute; width: 2px; margin-left: -1px; background: var(--accent); animation: ce-blink 1.06s steps(1) infinite; }
+@keyframes ce-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ce-mcaret { animation: none; } }
 .ce-findhit { position: absolute; border-radius: 3px; background: color-mix(in srgb, #ffcc00 38%, transparent); }
 .ce-findhit.cur { background: color-mix(in srgb, #ff9500 60%, transparent); box-shadow: 0 0 0 1px #ff9500; }
 .ce-occ { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--accent) 16%, transparent); }

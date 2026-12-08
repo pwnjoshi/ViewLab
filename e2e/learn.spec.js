@@ -267,3 +267,46 @@ test("editor: Format Document (Shift+Alt+F) tidies indentation and spacing, leav
   await ta.press("Control+z");
   await expect(ta).toHaveValue(code);
 });
+
+test("editor: multiple cursors (next match, all matches, cursor below, Alt+click) type, delete and undo together", async ({ page }) => {
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  const code = "let a = 1\nlet b = a + a\nprint(a)";
+  const set = async () => {
+    await ta.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); const i = v.indexOf("a"); el.setSelectionRange(i, i); }, code);
+    await ta.focus();
+  };
+  await set();
+  // Ctrl+Shift+D: select the word, then add the next three matches
+  for (let i = 0; i < 4; i++) await ta.press("Control+Shift+D");
+  await expect(page.locator(".ce-mcaret")).toHaveCount(3);
+  await ta.pressSequentially("xy");
+  await expect(ta).toHaveValue("let xy = 1\nlet b = xy + xy\nprint(xy)");
+  await ta.press("Backspace");
+  await expect(ta).toHaveValue("let x = 1\nlet b = x + x\nprint(x)");
+  await ta.press("Escape");
+  await expect(page.locator(".ce-mcaret")).toHaveCount(0);
+  // all matches at once, whole words only ("a" in "abc" would not count)
+  await set();
+  await ta.press("Control+Shift+L");
+  await expect(page.locator(".ce-mcaret")).toHaveCount(3);
+  await ta.pressSequentially("n");
+  await expect(ta).toHaveValue("let n = 1\nlet b = n + n\nprint(n)");
+  await ta.press("Control+z");
+  await expect(ta).toHaveValue(code);
+  // a cursor on each line with Ctrl+Alt+Down, then Home and type
+  await ta.evaluate((el) => el.setSelectionRange(0, 0));
+  await ta.press("Control+Alt+ArrowDown");
+  await ta.press("Control+Alt+ArrowDown");
+  await ta.pressSequentially("// ");
+  await expect(ta).toHaveValue("// let a = 1\n// let b = a + a\n// print(a)");
+  await ta.press("Escape");
+  // Alt+click adds a cursor where you click
+  await ta.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); el.setSelectionRange(v.length, v.length); }, "aaa\nbbb");
+  await ta.focus();
+  await ta.click({ position: { x: 4, y: 4 }, modifiers: ["Alt"] });
+  await expect(page.locator(".ce-mcaret")).toHaveCount(1);
+  await ta.pressSequentially("!");
+  await expect(ta).toHaveValue("!aaa\nbbb!");
+});
