@@ -1,7 +1,7 @@
 {
   "date": "2026-12-08",
-  "passed": 65,
-  "total": 69,
+  "passed": 66,
+  "total": 70,
   "results": [
     {
       "id": "text-basic",
@@ -557,6 +557,15 @@
       "unsupported": [],
       "area": "Shapes & style",
       "title": "DragGesture reports the translation and ends",
+      "pass": true
+    },
+    {
+      "id": "gesture-state",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": "@GestureState follows the drag and resets when it ends",
       "pass": true
     },
     {

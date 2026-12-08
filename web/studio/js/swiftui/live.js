@@ -10,7 +10,7 @@
 //  - NavigationStack, sheets, alerts, TabView, List, Form, controls and the common modifiers are drawn here
 //    with the device styles in css/device.css; anything unknown is drawn as its children (or skipped).
 import { runSwift } from "../pg/runtime.js";
-import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict, SwiftError } from "../pg/values.js";
+import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict, SRef, SwiftError } from "../pg/values.js";
 import { h, icon } from "../icons.js";
 import { Preview } from "../render.js";
 import { makeProject } from "../model.js";
@@ -318,6 +318,7 @@ export class LiveSwiftUI {
           }
           if (v.path[0] === "__rect") return rectMember(v, name);
           if (v.path[0] === "__gctx") return gctxMember(v, name, self);
+          if ((v.path[0] === "CGSize" || v.path[0] === "CGPoint") && v.path[1] === "zero" && v.path.length === 2 && ["width", "height", "x", "y"].includes(name)) return 0;
           if (v.path[0] === "__gesture") {
             const gv = /** @type {any} */ (v);
             // DragGesture().onChanged { … }.onEnded { … }: each call gives a new gesture with that action
@@ -325,7 +326,10 @@ export class LiveSwiftUI {
               const g = /** @type {any} */ (new SSym(["__gesture"]));
               Object.assign(g, { kind: gv.kind, min: gv.min, count: gv.count, on: { ...gv.on } });
               const f = args.find((a) => a.v instanceof SFunc || a.v instanceof SBuiltin)?.v;
+              g.updates = gv.updates ?? [];
               if ((name === "onChanged" || name === "onEnded") && f) g.on[name] = f;
+              // .updating($dragOffset) { value, state, transaction in state = value.translation }
+              else if (name === "updating" && f && args[0]?.v instanceof SBox) g.updates = [...g.updates, { box: args[0].v, f }];
               else if (name !== "simultaneously" && name !== "exclusively" && name !== "sequenced") self.unsupported.add(`${gv.kind}.${name}`);
               return g;
             });
@@ -544,11 +548,15 @@ export class LiveSwiftUI {
       if (raw instanceof SBox) continue;
       if (mods.some((m) => /^@(State|StateObject|SceneStorage|GestureState)$/.test(m))) {
         const key = `${path}#${s.name}`;
-        if (!this.store.has(key)) this.store.set(key, { v: raw });
+        if (!this.store.has(key)) this.store.set(key, { v: raw, initial: raw });
         const cell = this.store.get(key);
+        const gesture = mods.includes("@GestureState");
         // an optional @State keeps its Optional wrapper when a plain value is assigned (`status = "Saved"`, then `if let status`)
         const opt = s.type?.k === "opt" || raw === NIL || raw instanceof SOpt;
-        v.fields.set(s.name, new SBox(() => cell.v, (nv) => { cell.v = opt && nv !== NIL && !(nv instanceof SOpt) ? new SOpt(nv) : nv; }));
+        const box = new SBox(() => cell.v, (nv) => { cell.v = opt && nv !== NIL && !(nv instanceof SOpt) ? new SOpt(nv) : nv; }, gesture ? "gesture" : "");
+        // @GestureState goes back to its first value when the gesture ends
+        if (gesture) /** @type {any} */ (box).reset = () => { cell.v = cell.initial; };
+        v.fields.set(s.name, box);
       } else if (mods.includes("@FocusState")) {
         const key = `${path}#${s.name}`;
         if (!this.store.has(key)) this.store.set(key, { v: s.type?.k === "opt" ? NIL : false });
@@ -1833,7 +1841,11 @@ export class LiveSwiftUI {
         case "shadow": { const r = num(named("radius")) ?? 4, x = num(named("x")) ?? 0, y = num(named("y")) ?? 0; const c = colorOf(named("color"), this) ?? "rgba(0,0,0,.33)"; cur.style.filter = `${cur.style.filter ?? ""} drop-shadow(${x}px ${y}px ${r / 2}px ${c})`.trim(); break; }
         case "opacity": cur.style.opacity = String(num(a0) ?? 1); break;
         case "blur": cur.style.filter = `${cur.style.filter ?? ""} blur(${num(named("radius")) ?? num(a0) ?? 0}px)`.trim(); break;
-        case "offset": { const x = num(named("x")) ?? 0, y = num(named("y")) ?? 0; cur.style.transform = `${cur.style.transform ?? ""} translate(${x}px, ${y}px)`.trim(); cur.style.position ||= "relative"; break; }
+        case "offset": {
+          // .offset(x:y:) or .offset(someSize): a CGSize from a drag, CGSize(width:height:) or .zero
+          const sz = /** @type {any} */ (named("x") === undefined && named("y") === undefined ? a0 : null);
+          const fromSize = (l) => (sz?.path?.[0] === "__geo" ? (l === "width" ? sz.w : sz.h) : num(sz?.args?.find((q) => q.label === l)?.v));
+          const x = num(named("x")) ?? fromSize("width") ?? 0, y = num(named("y")) ?? fromSize("height") ?? 0; cur.style.transform = `${cur.style.transform ?? ""} translate(${x}px, ${y}px)`.trim(); cur.style.position ||= "relative"; break; }
         case "rotationEffect": { const deg = angleDeg(a0); cur.style.transform = `${cur.style.transform ?? ""} rotate(${deg}deg)`.trim(); break; }
         case "scaleEffect": { const s = num(a0) ?? 1; cur.style.transform = `${cur.style.transform ?? ""} scale(${s})`.trim(); break; }
         case "zIndex": cur.style.zIndex = String(num(a0) ?? 0); cur.style.position ||= "relative"; break;
@@ -1920,18 +1932,26 @@ export class LiveSwiftUI {
               if (!started && Math.hypot(ev.clientX - sx, ev.clientY - sy) / sc < g.min) return;
               started = true;
               ev.preventDefault();
-              if (onChanged) this.act(onChanged, [value(ev)]);
+              const val = value(ev);
+              for (const u of g.updates ?? []) {
+                const ref = new SRef(() => u.box.get(), (nv) => u.box.set(nv), null);
+                if (!this.exec(u.f, [val, ref, new SSym(["Transaction"])])) { this.showError(this.error); return; }
+              }
+              if (onChanged) this.act(onChanged, [val]);
+              else if (g.updates?.length) this.render();
             };
             const up = (ev) => {
               window.removeEventListener("pointermove", move);
               window.removeEventListener("pointerup", up);
               window.removeEventListener("pointercancel", up);
               if (!started) return;
+              for (const u of g.updates ?? []) /** @type {any} */ (u.box).reset?.();
               // a drag isn't also a tap on what's under it
               const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
               window.addEventListener("click", swallow, { capture: true, once: true });
               setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 50);
               if (onEnded) this.act(onEnded, [value(ev)]);
+              else this.render();
             };
             window.addEventListener("pointermove", move);
             window.addEventListener("pointerup", up);

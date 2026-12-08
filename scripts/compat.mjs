@@ -29,6 +29,7 @@ const WRONG = [
   { id: "wrong-gap", area: "self", title: "", code: V(`    var body: some View { VStack(spacing: 10) { Color.red.frame(width: 9, height: 9); Color.red.frame(width: 9, height: 9) } }`), checks: [{ gap: { a: "~Color", b: "~Color#1", axis: "y", value: 20 } }] },
   { id: "wrong-tap", area: "self", title: "", code: V(`    @State var n = 0\n    var body: some View { VStack { Text("N \\(n)"); Button("Tap") { } } }`), checks: [{ see: ["N 0"] }, { tap: "Tap" }, { see: ["N 1"] }] },
   { id: "wrong-drag", area: "self", title: "", code: V(`    @State var s = "idle"\n    var body: some View { VStack { Text(s); Color.red.frame(width: 50, height: 50).gesture(DragGesture().onEnded { s = "x \\(Int($0.translation.width))" }) } }`), checks: [{ drag: { of: "~Color", dx: 60 } }, { see: ["x 30"] }] },
+  { id: "wrong-gesture-state", area: "self", title: "", code: V(`    @GestureState var d = CGSize.zero\n    var body: some View { VStack { Text("d \\(Int(d.width))"); Color.red.frame(width: 50, height: 50).gesture(DragGesture().updating($d) { v, s, _ in s = v.translation }) } }`), checks: [{ drag: { of: "~Color", dx: 40 } }, { see: ["d 40"] }] },
   { id: "wrong-unsupported", area: "self", title: "", code: V(`    var body: some View { Text("A").clipped() }`), checks: [{ unsupportedNone: true }] },
 ];
 const cases = selftest ? WRONG : only.length ? CASES.filter((c) => only.some((o) => c.id.includes(o))) : CASES;
@@ -84,6 +85,7 @@ async function runCase(c) {
   };
   const find = (spec) => (spec.startsWith("~") ? byKind(spec) : byText(spec));
   const box = (spec) => { const e = find(spec); if (!e) throw new Error(`not found: ${spec}`); const r = e.getBoundingClientRect(), s = scale(); return { e, x: r.left / s, y: r.top / s, w: r.width / s, h: r.height / s, cx: (r.left + r.width / 2) / s, cy: (r.top + r.height / 2) / s }; };
+  let held = /** @type {null | (() => void)} */ (null);
   const click = (el) => { for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); };
 
   const failures = [];
@@ -109,9 +111,11 @@ async function runCase(c) {
         const fire = (t, el, f) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: x + (ch.drag.dx ?? 0) * sc * f, clientY: y + (ch.drag.dy ?? 0) * sc * f, button: 0, pointerId: 1 }));
         fire("pointerdown", e, 0);
         for (let i = 1; i <= 8; i++) { fire("pointermove", document, i / 8); await wait(16); }
-        fire("pointerup", document, 1);
+        if (ch.drag.hold) held = () => fire("pointerup", document, 1); // released by a later { release: true }
+        else fire("pointerup", document, 1);
         await wait(150);
       }
+      else if (ch.release) { held?.(); held = null; await wait(150); }
       else if (ch.tap) { const e = byText(ch.tap); if (!e) { failures.push(`cannot tap "${ch.tap}": not shown`); break; } click(/** @type {HTMLElement} */ (e.closest("button, a, label, summary, [role=button], [role=tab], .sui-tappable") ?? e)); await wait(150); }
       else if (ch.toggle) {
         let e = byText(ch.toggle), target = null;
