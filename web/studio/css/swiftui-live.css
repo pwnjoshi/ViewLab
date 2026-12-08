@@ -70,6 +70,7 @@
 .ios .sui-unavailable b { color: var(--label); font-size: 22px; line-height: 28px; }
 .ios .sui-disabled { opacity: 0.4; pointer-events: none; }
 .ios .sui-tappable { cursor: pointer; }
+.ios .sui-row.sui-selected { background: color-mix(in srgb, var(--label) 12%, var(--bg-cell)); }
 .ios .sui-draggable { cursor: grab; user-select: none; -webkit-user-select: none; }
 .ios .sui-draggable:active { cursor: grabbing; }
 .ios .sui-link { color: var(--tint); text-decoration: none; }

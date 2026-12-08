@@ -244,6 +244,26 @@ func total() async -> Int {
 print(await total())
 `, "14\n");
 
+t("custom subscripts", String.raw`
+struct Grid {
+    var cells = [0, 0, 0, 0]
+    subscript(i: Int) -> Int {
+        get { cells[i] }
+        set { cells[i] = newValue }
+    }
+    subscript(row r: Int, col c: Int) -> Int { r * 10 + c }
+}
+var g = Grid()
+g[2] = 7
+g[3] += 1
+print(g[2], g.cells, g[row: 1, col: 2])
+`, "7 [0, 0, 7, 1] 12\n");
+
+t("String(format:) rounds ties to even", String.raw`
+import Foundation
+print(String(format: "%.1f %.0f %.0f %.2f %05.1f", 2.25, 0.5, 1.5, 1.005, 3.14159))
+`, "2.2 0 2 1.00 003.1\n");
+
 // PG_DUMP=<dir>: write the programs and expected output as files, to check them with the real Swift compiler
 if (process.env.PG_DUMP) {
   const { writeFileSync, mkdirSync } = await import("node:fs");

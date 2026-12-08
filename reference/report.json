@@ -1,6 +1,6 @@
 {
   "date": "2026-12-08",
-  "passed": 150,
+  "passed": 155,
   "total": 155,
   "results": [
     {
@@ -1005,14 +1005,11 @@
     {
       "id": "layout-priority",
       "error": null,
-      "failures": [
-        "~Color#1 is 125.0 wide, expected 200",
-        "~Color is 125.0 wide, expected 50"
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Layout",
       "title": "layoutPriority gives one view its space first",
-      "pass": false
+      "pass": true
     },
     {
       "id": "offset-no-layout",
@@ -1116,13 +1113,11 @@
     {
       "id": "string-format",
       "error": null,
-      "failures": [
-        "does not show \"2.2 and 007\""
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Text",
       "title": "String(format:) rounds like printf",
-      "pass": false
+      "pass": true
     },
     {
       "id": "font-sizes",
@@ -1208,13 +1203,11 @@
     {
       "id": "split-view-phone",
       "error": null,
-      "failures": [
-        "does not show \"Showing Beta\""
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Navigation",
       "title": "NavigationSplitView on iPhone starts at the sidebar",
-      "pass": false
+      "pass": true
     },
     {
       "id": "tab-selection",
@@ -1273,13 +1266,11 @@
     {
       "id": "task-id",
       "error": null,
-      "failures": [
-        "does not show \"loaded page 2\""
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Data flow",
       "title": ".task(id:) runs again when the id changes",
-      "pass": false
+      "pass": true
     },
     {
       "id": "bindable",
@@ -1364,14 +1355,12 @@
     },
     {
       "id": "swift-subscript",
-      "error": "line 2: Custom subscripts aren't supported in the Playground yet",
-      "failures": [
-        "the program did not run"
-      ],
+      "error": null,
+      "failures": [],
       "unsupported": [],
       "area": "Swift language",
       "title": "a custom subscript",
-      "pass": false
+      "pass": true
     },
     {
       "id": "swift-lazy-static",

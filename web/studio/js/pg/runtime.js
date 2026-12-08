@@ -2182,7 +2182,30 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
   function iterate(v, node) { return toList(v, node).slice(); }
 
+  /** A type's own subscript (subscript(row:col:) -> T), as the method "subscript" or its setter "subscript=". */
+  function userSubscript(base, name) {
+    if (base instanceof SStruct || base instanceof SObject || base instanceof SEnum) return base.def ? findMethods(base.def, name) : null;
+    if (base instanceof SType && base.def) return findMethods(base.def, name, true);
+    return null;
+  }
+
+  /** %.Nf as C's printf writes it: an exact tie rounds to the even digit (2.25 → "2.2"); JS toFixed rounds it up. */
+  function printfFixed(x, p) {
+    if (!Number.isFinite(x) || p > 60) return x.toFixed(Math.min(p, 100));
+    const long = Math.abs(x).toFixed(Math.min(100, p + 40));
+    const dot = long.indexOf(".");
+    const tail = long.slice(dot + 1 + p);
+    if (!/^50*$/.test(tail)) return x.toFixed(p);
+    // a tie: keep the digits as they are when the last one is even, otherwise round up as toFixed does
+    const kept = p ? long.slice(0, dot + 1 + p) : long.slice(0, dot);
+    const last = kept.replace(".", "").slice(-1);
+    const out = Number(last) % 2 === 0 ? kept : x < 0 ? (-Math.abs(x)).toFixed(p).slice(1) : x.toFixed(p);
+    return (x < 0 || Object.is(x, -0) ? "-" : "") + out;
+  }
+
   function getIndex(base, args, node) {
+    const own = userSubscript(base, "subscript");
+    if (own) return callFunction(own, args, node, base);
     const a = args[0];
     if (!a) fail("Subscript needs an index", node);
     if (base instanceof SArray) {
@@ -2212,6 +2235,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
 
   function setIndex(base, args, v, node, valueNode) {
+    const own = userSubscript(base, "subscript=");
+    if (own) { callFunction(own, [...args, { label: null, v }], node, base); return; }
+    if (userSubscript(base, "subscript")) fail("Cannot assign through subscript: subscript is get-only", node);
     const a = args[0];
     if (base instanceof SArray) {
       if (a.v instanceof SRange) {
@@ -2852,7 +2878,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       let s;
       switch (conv) {
         case "d": case "i": case "u": s = typeof v === "number" ? String(Math.trunc(v)) : String(v); break;
-        case "f": s = Number(v).toFixed(prec !== undefined ? Number(prec) : 6); break;
+        case "f": s = printfFixed(Number(v), prec !== undefined ? Number(prec) : 6); break;
         case "e": case "E": s = Number(v).toExponential(prec !== undefined ? Number(prec) : 6); if (conv === "E") s = s.toUpperCase(); break;
         case "g": case "G": s = String(Number(Number(v).toPrecision(prec ? Number(prec) : 6))); break;
         case "x": case "X": s = BigInt(v).toString(16); if (conv === "X") s = s.toUpperCase(); break;

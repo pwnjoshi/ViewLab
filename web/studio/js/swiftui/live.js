@@ -1120,6 +1120,10 @@ export class LiveSwiftUI {
     const addRow = (row) => { if (!loose) { loose = { header: null, footer: null, rows: [] }; sections.push(loose); } loose.rows.push(row); };
     const data = arg(v, null, 0);
     const content = arg(v, null, "closure");
+    if (ctx.splitDetail && ctx.nav) {
+      const sb = arg(v, "selection");
+      if (sb instanceof SBox && !ctx.nav.flags.some((x) => x.key === "split")) ctx.nav.flags.push({ key: "split", box: sb, content: ctx.splitDetail, item: true });
+    }
     const walk = (vals, c) => {
       vals.forEach((k, i) => {
         const p = `${c.path}.${i}`;
@@ -1148,12 +1152,14 @@ export class LiveSwiftUI {
       walk([fe], { ...ctx, path: `${ctx.path}.L` });
     } else walk(this.flat(this.builder(content)), ctx);
 
+    // List(selection:): tapping a row selects its id (or its .tag)
+    const selBox = arg(v, "selection") instanceof SBox ? /** @type {SBox} */ (arg(v, "selection")) : null;
     const el = h("div", { class: `sui-list ${plain ? "plain" : "grouped"} sui-grow-both`, "data-sk": ctx.path });
     for (const s of sections) {
       const sec = h("div", { class: "sui-section" });
       if (s.header !== undefined && s.header !== null) sec.append(h("div", { class: "section-header" }, ...this.headerEls(s.header, { ...ctx, path: `${s.path}.h` })));
       const cells = h("div", { class: plain ? "sui-plain-rows" : "cells" });
-      for (const r of s.rows) cells.append(this.row(r, ctx));
+      for (const r of s.rows) cells.append(this.row(r, ctx, selBox));
       if (s.rows.length) sec.append(cells);
       if (s.footer !== undefined && s.footer !== null) sec.append(h("div", { class: "section-footer" }, ...this.headerEls(s.footer, { ...ctx, path: `${s.path}.f` })));
       el.append(sec);
@@ -1161,9 +1167,16 @@ export class LiveSwiftUI {
     return el;
   }
 
-  row(r, ctx) {
+  row(r, ctx, selBox = null) {
     const c = r.el;
     const row = h("div", { class: "row sui-row" }, c);
+    const value = r.tagValue !== undefined ? r.tagValue : c.__tag;
+    if (selBox && value !== undefined && !(selBox.get() instanceof SSet)) {
+      const cur = selBox.get(), now = cur instanceof SOpt ? cur.v : cur;
+      if (now !== NIL && now !== undefined && str(now, this) === str(value, this)) row.classList.add("sui-selected");
+      row.classList.add("tappable");
+      row.addEventListener("click", (e) => { if (/** @type {HTMLElement} */ (e.target).closest("button, input, a")) return; selBox.set(value); this.render(); });
+    }
     if (c.classList.contains("sui-navlink") || c.classList.contains("sui-button") || c.classList.contains("sui-menu")) {
       row.classList.add("tappable");
       row.onclick = (e) => { if (e.target === row) c.click(); };
@@ -1472,7 +1485,9 @@ export class LiveSwiftUI {
       return { page, el: this.pageBody(kids, c, i) };
     };
     // the root page
-    pages.push(pageFor((c) => this.flat(this.builder(content)).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } })), 0, ctx));
+    // NavigationSplitView on iPhone is a stack: the sidebar first, and choosing a row in its List pushes the detail
+    const split = v.kind === "NavigationSplitView" ? arg(v, "detail", "closure") ?? null : null;
+    pages.push(pageFor((c) => this.flat(this.builder(content)).map((k, j) => ({ k, c: { ...c, path: `${c.path}.${j}` } })), 0, split ? { ...ctx, splitDetail: split } : ctx));
     // pushed pages: the path binding drives them when there is one
     const valueEntries = pathBox ? listOf(pathBox.get(), this).map((val) => ({ value: val })) : null;
     const all = valueEntries ? [...valueEntries, ...entries.filter((e) => !("value" in e))] : entries;
@@ -1924,7 +1939,13 @@ export class LiveSwiftUI {
           else if (fv === true) cur.style.flexShrink = "0";
           break;
         }
-        case "layoutPriority": cur.style.flexShrink = "0"; break;
+        case "layoutPriority": {
+          // a higher priority is offered the space first: it grows (up to its max) before its siblings, and shrinks last
+          const p = num(a0) ?? 0;
+          if (p > 0) { cur.style.flexShrink = "0"; if (/sui-grow/.test(cur.className)) cur.style.flexGrow = String(1 + p * 1000); }
+          else if (p < 0) cur.style.flexShrink = String(1 - p * 1000);
+          break;
+        }
         case "aspectRatio": case "scaledToFit": case "scaledToFill": {
           const r = num(a0);
           if (r) {
@@ -2019,7 +2040,9 @@ export class LiveSwiftUI {
         case "onLongPressGesture": { const f = m.args.find((x) => x.v instanceof SFunc)?.v; cur.oncontextmenu = (e) => { e.preventDefault(); this.act(f); }; break; }
         case "onAppear": case "task": {
           const f = m.args.find((x) => x.v instanceof SFunc)?.v;
-          const path = `${ctx.path}:${m.name}`;
+          // .task(id:) starts again whenever the id changes, so the id is part of what has 'appeared'
+          const id = m.name === "task" ? named("id") : undefined;
+          const path = `${ctx.path}:${m.name}${id !== undefined ? `#${str(id, this)}` : ""}`;
           const disappear = v.mods.find((x) => x.name === "onDisappear")?.args[0]?.v ?? null;
           if (!this.appeared.has(path) && f) this.pending.push(() => this.exec(f));
           this.appearNow.set(path, disappear);

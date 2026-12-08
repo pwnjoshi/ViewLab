@@ -330,7 +330,21 @@ class Parser {
       case "struct": case "class": case "enum": case "protocol": case "extension": case "actor": return { ...this.typeDecl(mods), mods: [...mods] };
       case "init": if (this.inType()) return { ...this.initDecl(mods), mods: [...mods] }; break;
       case "deinit": { this.next(); const body = this.block(); return this.inType() === "class" ? { k: "deinit", body, ...at } : null; }
-      case "subscript": this.fail("Custom subscripts aren't supported in the Playground yet");
+      case "subscript": {
+        // subscript(row: Int, col: Int) -> T { … } or { get { … } set { … } }: a getter method "subscript" and a setter "subscript="
+        this.next();
+        if (this.is("<") && !this.tok.sb) this.skipBalanced("<", ">");
+        const params = this.params();
+        for (const p of params) if (!p.twoNames) p.label = null; // subscript parameters have no argument labels unless written twice
+        this.expect("->", "and the type the subscript returns");
+        const ret = this.parseType();
+        const d = /** @type {any} */ ({});
+        this.accessors(d);
+        const getter = { k: "func", name: "subscript", params, ret, body: d.get, throws: false, rethrows: false, mutating: false, static: mods.has("static"), mods: [...mods], ...at };
+        if (!d.set) return getter;
+        const setter = { k: "func", name: "subscript=", params: [...params, { label: null, name: d.set.param, type: ret, ...at }], ret: null, body: d.set.body, throws: false, rethrows: false, mutating: true, static: mods.has("static"), mods: [...mods], ...at };
+        return [getter, setter];
+      }
       case "case": if (this.inType() === "enum") return this.enumCase(mods); break;
       case "typealias": { this.next(); const name = this.ident(); this.expect("="); const type = this.parseType(); return { k: "typealias", name, type, ...at }; }
       case "associatedtype": this.next(); this.ident(); if (this.eat(":")) this.parseType(); return null;
@@ -441,12 +455,13 @@ class Parser {
     while (!this.is(")")) {
       const at = this.at();
       let label = this.tok.t === "id" ? this.next().v : this.fail("Expected a parameter name");
-      let name = label;
-      if (this.tok.t === "id" && !this.is(":")) name = this.next().v;
+      let name = label, twoNames = false;
+      if (this.tok.t === "id" && !this.is(":")) { name = this.next().v; twoNames = true; }
       if (label === "_") label = null;
       this.expect(":", "and a type after the parameter name");
       let type = this.parseType();
-      const p = { label, name, type, ...at };
+      const p = /** @type {any} */ ({ label, name, type, ...at });
+      if (twoNames) p.twoNames = true;
       if (type.inout) p.inout = true;
       if (type.k === "variadic") { p.variadic = true; type = type.of; p.type = type; }
       if (this.eat("=")) p.def = this.parseExpr(2);
