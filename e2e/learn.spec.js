@@ -202,3 +202,27 @@ test("editor: find and replace (Ctrl+F, Enter, replace one, replace all, undo) a
   const full = await page.evaluate(() => document.querySelector(".ce-input").closest(".ce").__editor?.value ?? null);
   expect(full).toContain("print(1)");
 });
+
+test("editor: autocomplete after a dot lists only the members of that value's type", async ({ page }) => {
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  const code = "enum Mood: CaseIterable { case happy, sad }\nstruct Task { var title: String; var done = false }\nvar name = \"Riya\"\nvar tasks: [Task] = []\n";
+  const typeAfter = async (prefix) => {
+    await ta.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); el.setSelectionRange(v.length, v.length); }, code + prefix);
+    await ta.focus();
+    await ta.press("Control+Space");
+    await expect(page.locator(".ce-pop")).toBeVisible();
+    return (await page.locator(".ce-pop-label").allInnerTexts());
+  };
+  const s = await typeAfter("name.");
+  expect(s).toContain("uppercased");
+  expect(s).not.toContain("allCases");
+  const e = await typeAfter("Mood.");
+  expect(e).toEqual(expect.arrayContaining(["happy", "sad", "allCases"]));
+  const t = await typeAfter("tasks.first?.");
+  expect(t).toEqual(expect.arrayContaining(["title", "done"]));
+  // camelCase abbreviation
+  const u = await typeAfter("name.hP");
+  expect(u[0]).toBe("hasPrefix");
+});

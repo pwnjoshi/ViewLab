@@ -3,6 +3,7 @@
 // auto-indent, bracket pairing, comment toggling, Xcode <#placeholders#> and code completion.
 // No dependencies; all text goes into the DOM via textContent.
 import { h } from "./icons.js";
+import { membersAt } from "./swifttypes.js";
 
 const FOLD = " \u2026fold", FOLD_END = "\u2026 "; // placeholder for a folded block: "{ …fold3… }"
 const UNIT = "    "; // indent with 4 spaces, like Xcode and codegen.js
@@ -28,6 +29,8 @@ export class CodeEditor {
     this.scroller = h("div", { class: "ce-scroll" }, this.gutter, this.content);
     this.el = h("div", { class: `ce${opts.readOnly ? " ce-readonly" : ""}` }, this.scroller);
     this.popup = null;
+    /** @type {Map<string, number>} completions picked in this session, ranked higher next time */
+    this.recent = new Map();
     /** @type {any} */ (this.el).__editor = this; // tests and tools reach the editor from its element
 
     this.ta.value = opts.value ?? "";
@@ -633,16 +636,20 @@ export class CodeEditor {
       else if (/[A-Za-z0-9_]$/.test(pre)) kind = "modifier";
       else kind = "value";
     } else if (trigger === "$") kind = "state";
-    const items = this.opts.completions({ kind, word, text: this.ta.value });
+    // After "name." with a type we can work out (String, [Int], your own struct or enum…): only that type's members.
+    const typed = trigger === "." ? membersAt(this.ta.value, this.ta.selectionStart, word) : null;
+    const items = typed ? typed.items.map((it) => ({ ...it, type: it.type, owner: typed.type })) : this.opts.completions({ kind, word, text: this.ta.value });
     const q = word.toLowerCase();
+    const seen = new Set();
     const ranked = items
       .map((it) => {
         const l = it.label.toLowerCase();
-        const score = !q ? 1 : l.startsWith(q) ? 3 : l.includes(q) ? 2 : fuzzy(l, q) ? 1 : 0;
-        return { it, score };
+        const score = !q ? 1 : it.label.startsWith(word) ? 4 : l.startsWith(q) ? 3.5 : humps(it.label, word) ? 3 : l.includes(q) ? 2 : fuzzy(l, q) ? 1 : 0;
+        return { it, score: score && score + Math.min(1, (this.recent.get(it.label) ?? 0) * 0.25) };
       })
       .filter((x) => x.score > 0)
       .sort((x, y) => y.score - x.score || x.it.label.length - y.it.label.length)
+      .filter((x) => { const k = x.it.label + "|" + (x.it.insert ?? ""); if (seen.has(k)) return false; seen.add(k); return true; })
       .slice(0, 60)
       .map((x) => x.it);
     if (!ranked.length || (ranked.length === 1 && ranked[0].label === word && !force)) { this.closeCompletions(); return; }
@@ -678,12 +685,13 @@ export class CodeEditor {
     [...p.list.children].forEach((n, i) => { n.classList.toggle("sel", i === p.index); n.setAttribute("aria-selected", String(i === p.index)); });
     p.list.children[p.index]?.scrollIntoView({ block: "nearest" });
     const it = p.items[p.index];
-    p.help.replaceChildren(h("b", { text: it.label }), h("span", { text: it.detail ?? "" }));
+    p.help.replaceChildren(h("b", { text: it.owner ? `${it.owner}.${it.label}` : it.label }), h("span", { text: it.detail ?? "" }));
   }
   #accept() {
     const p = this.popup;
     if (!p) return;
     const it = p.items[p.index];
+    this.recent?.set(it.label, (this.recent.get(it.label) ?? 0) + 1);
     this.closeCompletions();
     const a = this.ta.selectionStart;
     let insert = it.insert ?? it.label;
@@ -693,6 +701,13 @@ export class CodeEditor {
 }
 
 const KIND_LETTER = { view: "V", modifier: "M", value: "E", keyword: "K", state: "S", type: "T", snippet: "{}" };
+
+/** CamelCase abbreviation: "fS" or "fs" matches foregroundStyle, "nT" matches navigationTitle. */
+function humps(label, q) {
+  if (q.length < 2) return false;
+  const caps = (label[0] + label.slice(1).replace(/[^A-Z]/g, "")).toLowerCase();
+  return caps.startsWith(q.toLowerCase());
+}
 
 function fuzzy(s, q) {
   let i = 0;
