@@ -7,7 +7,7 @@
 // their .transition. Repeating animations (.repeatForever) are restarted after each redraw so
 // they keep going while the state that started them holds.
 
-/** @typedef {{ duration: number, easing: string, delay: number, iterations: number, direction: PlaybackDirection }} Timing */
+/** @typedef {{ duration: number, easing: string, delay: number, iterations: number, direction: PlaybackDirection, spring?: { k: number, c: number, m: number } }} Timing */
 
 /** Style properties that animate when they change. */
 const PROPS = ["opacity", "backgroundColor", "color", "borderRadius", "transform", "filter", "boxShadow"];
@@ -22,6 +22,26 @@ export const DEFAULT_TIMING = /** @type {Timing} */ ({ duration: 400, easing: "c
 function scaleOf(root) {
   const r = root.getBoundingClientRect();
   return root.offsetWidth ? r.width / root.offsetWidth || 1 : 1;
+}
+
+/**
+ * Where an element is, in points, without its own CSS transform (.offset, .rotationEffect, .scaleEffect):
+ * that transform is tweened as a style of its own, so counting it in the position too would move the view twice.
+ * The FLIP translate and scale running on it are kept, so an interrupted move starts from where it is seen.
+ * @param {HTMLElement} el
+ * @param {DOMRect} r  el's bounding box
+ * @param {DOMRect} pr  its parent's bounding box
+ * @param {DOMRect} base  the app's bounding box
+ * @param {number} s  the scale the phone is drawn at
+ * @param {CSSStyleDeclaration} cs
+ */
+function boxOf(el, r, pr, base, s, cs) {
+  let tx = 0, ty = 0;
+  if (cs.transform && cs.transform !== "none") { try { const m = new DOMMatrixReadOnly(cs.transform); tx = m.m41; ty = m.m42; } catch { /* keep 0 */ } }
+  const [sx, sy] = cs.scale && cs.scale !== "none" ? (() => { const v = cs.scale.split(/\s+/).map(Number); return [v[0] || 1, v[1] ?? v[0] ?? 1]; })() : [1, 1];
+  const w = el.offsetWidth ? el.offsetWidth * sx : r.width / s, h = el.offsetHeight ? el.offsetHeight * sy : r.height / s;
+  const cx = (r.left + r.width / 2) / s - tx, cy = (r.top + r.height / 2) / s - ty; // rotation and scale about the centre keep the centre
+  return { x: cx - pr.left / s - w / 2, y: cy - pr.top / s - h / 2, w, h, ax: cx - base.left / s - w / 2, ay: cy - base.top / s - h / 2 };
 }
 
 /**
@@ -46,16 +66,58 @@ export function snapshot(root) {
     for (const p of PROPS) st[p] = cs[p];
     const snap = {
       el, parentKey: parent?.dataset.p ?? null,
-      x: (r.left - pr.left) / s, y: (r.top - pr.top) / s, w: r.width / s, h: r.height / s,
-      ax: (r.left - base.left) / s, ay: (r.top - base.top) / s,
+      ...boxOf(el, r, pr, base, s, cs),
       st, tr: el.dataset.tr ?? null, anim: el.dataset.anim ?? null, animv: el.dataset.animv ?? null,
       trim: el.dataset.trim ?? null, shape: /** @type {any} */ (el).__shape ?? null,
       text: el.childElementCount === 0 ? el.textContent : null,
+      vel: velocityOf(el),
     };
     map.set(key, snap);
     if (el.dataset.mg) mg.set(el.dataset.mg, snap);
   }
   return { map, mg, scale: s };
+}
+
+/** "12px -3px", "0 0", "4px" → [x, y] */
+function px2(v) {
+  const [x = 0, y = 0] = String(v ?? "").trim().split(/\s+/).map((n) => parseFloat(n) || 0);
+  return [x, y];
+}
+/** The translation part of a CSS transform ("translate(4px, 0)", "matrix(…)"), or [0, 0]. */
+function shiftOf(v) {
+  if (!v || v === "none") return [0, 0];
+  try { const m = new DOMMatrixReadOnly(String(v)); return [m.m41, m.m42]; } catch { return [0, 0]; }
+}
+
+/**
+ * How fast an element is moving right now (points per second), from the translate animations playing on it.
+ * A redraw that starts a spring from here carries this speed on instead of starting at rest.
+ * @param {HTMLElement} el
+ * @returns {[number, number] | null}
+ */
+function velocityOf(el) {
+  let vx = 0, vy = 0, any = false;
+  for (const a of el.getAnimations()) {
+    if (a.playState !== "running" || a.currentTime === null) continue;
+    const fx = /** @type {KeyframeEffect} */ (a.effect);
+    const kf = fx?.getKeyframes?.();
+    if (!kf || kf.length !== 2 || (kf[0].translate === undefined && kf[0].transform === undefined)) continue;
+    // the FLIP translate and the view's own transform (.offset) both move it
+    const [ta0, tb0] = px2(kf[0].translate), [ta1, tb1] = px2(kf[1].translate);
+    const [ma0, mb0] = shiftOf(kf[0].transform), [ma1, mb1] = shiftOf(kf[1].transform);
+    const x0 = ta0 + ma0, y0 = tb0 + mb0, x1 = ta1 + ma1, y1 = tb1 + mb1;
+    // the rate of the eased progress, read off a copy of the timing a few ms either side of now
+    const timing = fx.getTiming();
+    const probe = new Animation(new KeyframeEffect(null, null, timing));
+    const now = Number(a.currentTime), h = 4;
+    const at = (ms) => { probe.currentTime = ms; return probe.effect?.getComputedTiming().progress ?? null; };
+    const lo = Math.max(Number(timing.delay ?? 0), now - h), hi = now + h;
+    const p0 = at(lo), p1 = at(hi);
+    if (p0 === null || p1 === null || hi <= lo) continue;
+    const rate = ((p1 - p0) / (hi - lo)) * 1000 * (a.playbackRate || 1);
+    vx += (x1 - x0) * rate; vy += (y1 - y0) * rate; any = true;
+  }
+  return any ? [vx, vy] : null;
 }
 
 /**
@@ -113,10 +175,17 @@ export function animate(old, root, scope, timing, done, loops, redrawShape) {
     if (done.has(el)) continue;
     const key = /** @type {string} */ (el.dataset.p);
     let was = old.map.get(key);
+    // animations carried over from the last redraw are set aside while the element is measured, so it is
+    // measured where it now rests; they come back if nothing new starts here
+    const carried = el.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity && a.playState !== "finished")
+      .map((a) => ({ a, kf: /** @type {KeyframeEffect} */ (a.effect).getKeyframes(), timing: a.effect?.getTiming(), at: a.currentTime }));
+    for (const c of carried) c.a.cancel();
+    /** @param {object} [skip] properties the new animation now drives */
+    const restore = (skip = {}) => { for (const c of carried) { if (c.kf.some((k) => Object.keys(k).some((p) => p in skip))) continue; const n = el.animate(/** @type {Keyframe[]} */ (c.kf), /** @type {any} */ (c.timing)); if (c.at !== null) n.currentTime = c.at; } };
     const r = el.getBoundingClientRect();
     const parent = /** @type {HTMLElement | null} */ (el.parentElement?.closest("[data-p]") ?? null);
     const pr = parent && root.contains(parent) ? parent.getBoundingClientRect() : base;
-    const now = { x: (r.left - pr.left) / s, y: (r.top - pr.top) / s, w: r.width / s, h: r.height / s, ax: (r.left - base.left) / s, ay: (r.top - base.top) / s };
+    const now = boxOf(el, r, pr, base, s, getComputedStyle(el));
     // matchedGeometryEffect: the same id elsewhere on the old screen
     let abs = false;
     const mgId = el.dataset.mg;
@@ -132,9 +201,10 @@ export function animate(old, root, scope, timing, done, loops, redrawShape) {
     if (!was) {
       // a view that appeared: play its transition, unless its parent is new too (the parent animates)
       const pk = parent?.dataset.p;
-      if (el !== scope && pk && !old.map.has(pk)) continue;
-      if (el === scope && !old.map.size) continue;
+      if (el !== scope && pk && !old.map.has(pk)) { restore(); continue; }
+      if (el === scope && !old.map.size) { restore(); continue; }
       const kf = transitionFrames(el.dataset.tr ?? null, true, now);
+      restore();
       if (kf) { el.animate(kf, opts); done.add(el); markDone(el, done); }
       continue;
     }
@@ -151,10 +221,23 @@ export function animate(old, root, scope, timing, done, loops, redrawShape) {
     }
     for (const p of PROPS) if (was.st[p] !== cs[p]) { from[p] = was.st[p]; to[p] = cs[p]; }
     if (Object.keys(from).length) {
-      const a = el.animate([from, to], opts);
+      let o = opts;
+      // a spring keeps the speed the view already had (SwiftUI's springs are velocity-preserving)
+      if (timing.spring && was.vel && (from.translate || from.transform) && !repeating) {
+        // how far it is seen to travel: the layout move plus the change in its own transform
+        const [fa, fb] = shiftOf(from.transform), [ta, tb] = shiftOf(to.transform);
+        const Dx = (from.translate ? dx : 0) + fa - ta, Dy = (from.translate ? dy : 0) + fb - tb;
+        const [vx, vy] = was.vel, d2 = Dx * Dx + Dy * Dy;
+        if (d2 > 1) {
+          const v0 = -(vx * Dx + vy * Dy) / d2; // in "whole distances per second", as SwiftUI's initialVelocity
+          if (Math.abs(v0) > 0.05) { const { k, c, m } = timing.spring; o = { ...opts, ...springTiming(k, c, m, Math.max(-50, Math.min(50, v0))) }; }
+        }
+      }
+      restore(from);
+      const a = el.animate([from, to], o);
       done.add(el);
       if (repeating) loops.set(key, { from, to, opts, start: performance.now() - (a.currentTime ? Number(a.currentTime) : 0), sig: sigOf(el) });
-    }
+    } else restore();
     // a trimmed circle (progress ring) sweeps to its new length
     if (was.trim && el.dataset.trim && was.trim !== el.dataset.trim) sweepTrim(el, was.trim, el.dataset.trim, opts, repeating ? loops : null, key);
     // a custom Shape whose numbers changed (Pie(end: 270) → 90) is redrawn in between
@@ -292,7 +375,7 @@ export function springTiming(stiffness, damping, mass = 1, initialVelocity = 0) 
   // keep the curve to about 100 stops: enough for a smooth bounce
   const step = Math.max(1, Math.ceil(xs.length / 100));
   const pts = xs.filter((_, i) => i % step === 0 || i === xs.length - 1);
-  const out = { easing: `linear(${pts.map((p) => +p.toFixed(4)).join(", ")})`, duration: Math.max(1, time * 1000) };
+  const out = { easing: `linear(${pts.map((p) => +p.toFixed(4)).join(", ")})`, duration: Math.max(1, time * 1000), spring: { k: stiffness, c: damping, m: mass } };
   if (springCache.size > 100) springCache.clear();
   springCache.set(id, out);
   return out;

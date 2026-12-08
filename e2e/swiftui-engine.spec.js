@@ -764,3 +764,46 @@ struct ContentView: View {
   expect(out.ticked).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("live app: a spring interrupted mid-move keeps its speed and turns back smoothly; .offset moves a view once, not twice", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;inset:0;z-index:99999"; document.body.append(host);
+    const live = new LiveSwiftUI(host, { maxScale: 1 });
+    const r = live.load(`import SwiftUI
+struct ContentView: View {
+    @State private var on = false
+    var body: some View {
+        VStack(alignment: .leading) {
+            Circle().fill(.blue).frame(width: 30, height: 30).offset(x: on ? 200 : 0)
+            Button("Go") { withAnimation(.spring(response: 0.6, dampingFraction: 0.8)) { on.toggle() } }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}`, { keepState: false });
+    await new Promise((res) => setTimeout(res, 500));
+    const circle = () => /** @type {HTMLElement} */ (host.querySelector("[data-p*='Circle']"));
+    const x = () => circle().getBoundingClientRect().left;
+    const go = () => /** @type {HTMLElement} */ ([...host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Go")).click();
+    const rest = x(), scale = circle().getBoundingClientRect().width / 30;
+    const xs = [], ts = []; go(); const t0 = performance.now(); let tap = -1;
+    while (performance.now() - t0 < 1400) {
+      await new Promise((res) => requestAnimationFrame(res));
+      if (tap < 0 && performance.now() - t0 > 160) { tap = xs.length; go(); }
+      xs.push(x()); ts.push(performance.now());
+    }
+    return { err: r.error?.message, rest, scale, xs, ts, tap };
+  });
+  expect(out.err).toBeUndefined();
+  const { xs, ts, tap, rest, scale } = out;
+  const before = xs.slice(0, tap);
+  expect(Math.max(...before) - rest).toBeLessThan(200 * scale); // the first move never goes past the target (it used to travel twice the offset)
+  expect(xs[tap + 1]).toBeGreaterThan(xs[tap - 1]); // still heading right just after the second tap: the speed was kept
+  // no jump anywhere: the fastest this spring moves is under 1.2pt/ms; a jump (the old snap back) is ten times that
+  const speeds = xs.slice(1).map((v, i) => Math.abs(v - xs[i]) / scale / Math.max(1, ts[i + 1] - ts[i]));
+  expect(Math.max(...speeds), JSON.stringify(speeds.map((v) => +v.toFixed(2)))).toBeLessThan(2);
+  expect(Math.abs(xs.at(-1) - rest)).toBeLessThan(2); // settles back where it started
+  expect(errors).toEqual([]);
+});
