@@ -211,6 +211,23 @@ html, body { height: 100%; }
 .ce-squiggle.info { display: none; }
 .ce-msg.info { background: color-mix(in srgb, #0a84ff 80%, #1c1c1e); }
 
+/* look and feel: bracket pair colours, interpolation, indent guides, minimap */
+.ce-hl .br.d0 { color: #b8860b; } .ce-hl .br.d1 { color: #b0409a; } .ce-hl .br.d2 { color: #1f7fd0; }
+:root[data-theme="dark"] .ce-hl .br.d0 { color: #ffd479; } :root[data-theme="dark"] .ce-hl .br.d1 { color: #f08bd6; } :root[data-theme="dark"] .ce-hl .br.d2 { color: #74b9ff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ce-hl .br.d0 { color: #ffd479; } :root:not([data-theme="light"]) .ce-hl .br.d1 { color: #f08bd6; } :root:not([data-theme="light"]) .ce-hl .br.d2 { color: #74b9ff; } }
+.ce-hl .s.ip { font-weight: 700; }
+.ce-guide { position: absolute; background-image: linear-gradient(to right, color-mix(in srgb, var(--text) 11%, transparent) 0 1px, transparent 1px); background-repeat: repeat-x; }
+.ce-guide-on { position: absolute; width: 1px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.ce.has-map .ce-scroll { margin-right: 76px; }
+.ce.map-off .ce-map { display: none; }
+.ce.map-off.has-map .ce-scroll { margin-right: 0; }
+.ce-map { position: absolute; top: 0; right: 0; bottom: 0; width: 76px; border-left: 1px solid var(--hairline); cursor: pointer; overflow: hidden; touch-action: none; }
+.ce-map-c { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ce-map-view { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--text) 9%, transparent); border-block: 1px solid color-mix(in srgb, var(--text) 14%, transparent); transition: background 0.15s; }
+.ce-map:hover .ce-map-view { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.ce-map.fits .ce-map-view { display: none; }
+.ce-ln.cur { color: var(--accent); }
+@media (max-width: 760px) { .ce-map { display: none; } .ce.has-map .ce-scroll { margin-right: 0; } }
 .ce-hl .k { color: #ad3da4; font-weight: 600; }
 .ce-hl .s { color: #c41a16; }
 .ce-hl .c { color: #5d6c79; font-style: italic; }

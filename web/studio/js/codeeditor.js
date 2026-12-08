@@ -33,6 +33,8 @@ export class CodeEditor {
     this.recent = new Map();
     /** @type {HTMLElement | null} the rename or go-to-line box */
     this.inline = null;
+    /** @type {{ el: HTMLElement, canvas: HTMLCanvasElement, view: HTMLElement, raf: number } | null} */
+    this.map = null;
     /** @type {[number, number][] | null} uses tinted while renaming */
     this.renaming = null;
     /** @type {any} */ (this.el).__editor = this; // tests and tools reach the editor from its element
@@ -135,7 +137,7 @@ export class CodeEditor {
   }
   setDiagnostics(list) { this.diags = list ?? []; this.render(); }
   focus() { this.ta.focus({ preventScroll: true }); }
-  destroy() { this.ro.disconnect(); this.closeCompletions(); this.find?.bar.remove(); }
+  destroy() { this.ro.disconnect(); this.closeCompletions(); this.find?.bar.remove(); if (this.map) cancelAnimationFrame(this.map.raf); }
 
   /** Cursor position as 1-based line/col. */
   cursor() {
@@ -279,8 +281,83 @@ export class CodeEditor {
         deco.append(h("div", { class: `ce-findhit${i === this.find.cur ? " cur" : ""}`, style: { top: (line - 1) * this.lh + "px", left: 8 + col * this.cw + "px", width: w + "px", height: this.lh + "px" } }));
       }
     }
+    // indent guides: a faint line at each 4-space level; blank lines take the deeper of their neighbours
+    const lvl = lines.map((l) => (l.trim() ? Math.floor(l.match(/^ */)[0].length / UNIT.length) : -1));
+    for (let i = 0; i < lvl.length; i++) if (lvl[i] < 0) { let u = i - 1, d = i + 1; while (u >= 0 && lvl[u] < 0) u--; while (d < lvl.length && lvl[d] < 0) d++; lvl[i] = Math.min(u >= 0 ? lvl[u] : 0, d < lvl.length ? lvl[d] : 0); }
+    const step = UNIT.length * this.cw;
+    const activeBlock = this.blockAt(cur);
+    lvl.forEach((n, i) => {
+      if (n < 1 || i > 3000) return;
+      deco.append(h("div", { class: "ce-guide", style: { top: i * this.lh + "px", height: this.lh + "px", left: 8 + "px", width: n * step + "px", backgroundSize: `${step}px 100%` } }));
+    });
+    if (activeBlock && activeBlock[1] - activeBlock[0] > 1) {
+      const lv = Math.floor((lines[activeBlock[0] - 1].match(/^ */)?.[0].length ?? 0) / UNIT.length);
+      deco.append(h("div", { class: "ce-guide-on", style: { top: activeBlock[0] * this.lh + "px", height: (activeBlock[1] - activeBlock[0] - 1) * this.lh + "px", left: 8 + lv * step + "px" } }));
+    }
     this.deco.replaceChildren(deco);
     this.#layout();
+    this.#drawMap();
+  }
+
+  // ---------- minimap: a small picture of the whole file; click or drag it to scroll ----------
+  #drawMap() {
+    if (this.opts.minimap === false) return;
+    // Narrow editors (lessons, side panes) keep their width for code.
+    const narrow = this.el.clientWidth > 0 && this.el.clientWidth < 700;
+    this.el.classList.toggle("map-off", narrow);
+    if (narrow) return;
+    if (!this.map) {
+      const canvas = h("canvas", { class: "ce-map-c", "aria-hidden": "true" });
+      const view = h("div", { class: "ce-map-view" });
+      const el = h("div", { class: "ce-map", title: "Minimap: click or drag to scroll" }, canvas, view);
+      this.el.append(el);
+      this.el.classList.add("has-map");
+      this.map = { el, canvas, view, raf: 0 };
+      const scrollTo = (e) => {
+        const r = el.getBoundingClientRect(), s = this.scroller;
+        const total = this.ta.value.split("\n").length, rowH = Math.min(3, r.height / Math.max(1, total));
+        const line = (e.clientY - r.top) / rowH;
+        s.scrollTop = Math.max(0, line * this.lh - s.clientHeight / 2);
+      };
+      el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); scrollTo(e); el.onpointermove = scrollTo; });
+      el.addEventListener("pointerup", (e) => { el.releasePointerCapture(e.pointerId); el.onpointermove = null; });
+      this.scroller.addEventListener("scroll", () => this.#mapView(), { passive: true });
+    }
+    cancelAnimationFrame(this.map.raf);
+    this.map.raf = requestAnimationFrame(() => {
+      const { el, canvas } = this.map, r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+      const g = canvas.getContext("2d");
+      if (!g) return;
+      g.scale(dpr, dpr);
+      const text = this.ta.value, lines = text.split("\n");
+      const rowH = Math.min(3, r.height / Math.max(1, lines.length)), colW = Math.min(1.2, (r.width - 8) / 100);
+      const css = getComputedStyle(this.hl), col = (cls) => { const s = this.hl.querySelector("." + cls); return s ? getComputedStyle(s).color : css.color; };
+      const palette = { k: col("k"), s: col("s"), c: col("c"), t: col("t"), n: col("n"), m: col("m"), x: css.color };
+      g.globalAlpha = 0.75;
+      let line = 0, x = 0;
+      for (const m of text.matchAll(SWIFT_TOKENS)) {
+        const t = m[0];
+        const kind = m[1] ? "c" : m[2] ? "s" : m[5] ? "n" : m[6] ? "m" : m[7] ? (KW.has(m[7]) ? "k" : /^[A-Z]/.test(m[7]) ? "t" : "x") : "x";
+        for (const part of t.split(/(\n)/)) {
+          if (part === "\n") { line++; x = 0; continue; }
+          if (!part) continue;
+          if (part.trim()) { g.fillStyle = palette[kind]; g.fillRect(4 + x * colW, line * rowH, Math.max(1, part.length * colW), Math.max(1, rowH - 1)); }
+          x += part.length;
+        }
+      }
+      this.#mapView();
+    });
+  }
+  #mapView() {
+    if (!this.map) return;
+    const r = this.map.el.getBoundingClientRect(), s = this.scroller;
+    const total = this.ta.value.split("\n").length, rowH = Math.min(3, r.height / Math.max(1, total));
+    const top = (s.scrollTop / this.lh) * rowH, height = Math.max(12, (s.clientHeight / this.lh) * rowH);
+    Object.assign(this.map.view.style, { top: top + "px", height: height + "px" });
+    this.map.el.classList.toggle("fits", total * this.lh <= s.clientHeight);
   }
 
   #ensureCaretVisible() {
@@ -887,15 +964,38 @@ export function highlightSwift(pre, code) {
   let buf = "";
   const flush = () => { if (buf) { frag.append(buf); buf = ""; } };
   const span = (cls, t) => { flush(); const s = document.createElement("span"); s.className = cls; s.textContent = t; frag.append(s); return s; };
+  // code inside "\( … )" is coloured as code, like Xcode
+  const inner = (src) => {
+    for (const t of src.matchAll(SWIFT_TOKENS)) {
+      if (t[2]) span("s", t[2]);
+      else if (t[5]) span("n", t[5]);
+      else if (t[6]) span("m", t[6]);
+      else if (t[7]) { if (KW.has(t[7])) span("k", t[7]); else if (/^[A-Z]/.test(t[7])) span("t", t[7]); else buf += t[7]; }
+      else buf += t[0];
+    }
+  };
+  const string = (s) => {
+    let last = 0;
+    for (const seg of s.matchAll(/\\\(((?:[^()]|\([^()]*\))*)\)/g)) {
+      if (seg.index > last) span("s", s.slice(last, seg.index));
+      span("s ip", "\\("); inner(seg[1]); span("s ip", ")");
+      last = seg.index + seg[0].length;
+    }
+    if (last < s.length) span("s", s.slice(last));
+  };
+  // bracket pairs get one of three colours by nesting depth
+  const depth = new Map();
+  { let d = 0; const opens = new Set([...pairs].filter(([a, b]) => a < b).map(([a]) => a));
+    for (const i of [...pairs.keys()].sort((x, y) => x - y)) { if (opens.has(i)) { depth.set(i, d % 3); depth.set(pairs.get(i), d % 3); d++; } else d = Math.max(0, d - 1); } }
   for (const m of code.matchAll(SWIFT_TOKENS)) {
     if (m[1]) span("c", m[1]);
-    else if (m[2]) span("s", m[2]);
+    else if (m[2]) string(m[2]);
     else if (m[3]) span("ph", m[3]);
     else if (m[4]) span(m[4] === "@main" ? "k" : "a", m[4]);
     else if (m[5]) span("n", m[5]);
     else if (m[6]) span("m", m[6]);
     else if (m[7]) { if (KW.has(m[7])) span("k", m[7]); else if (/^[A-Z]/.test(m[7])) span("t", m[7]); else buf += m[7]; }
-    else if (pairs.has(m.index)) { const b = span("br", m[8]); b.dataset.br = String(m.index); b.dataset.mate = String(pairs.get(m.index)); }
+    else if (pairs.has(m.index)) { const b = span(`br d${depth.get(m.index) ?? 0}`, m[8]); b.dataset.br = String(m.index); b.dataset.mate = String(pairs.get(m.index)); }
     else buf += m[8];
   }
   flush();
