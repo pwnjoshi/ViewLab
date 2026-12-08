@@ -1,7 +1,7 @@
 {
   "date": "2026-12-08",
-  "passed": 110,
-  "total": 110,
+  "passed": 150,
+  "total": 155,
   "results": [
     {
       "id": "text-basic",
@@ -991,6 +991,422 @@
       "unsupported": [],
       "area": "Swift language",
       "title": "split, reversed and joined",
+      "pass": true
+    },
+    {
+      "id": "flex-split",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "two flexible views share an HStack equally",
+      "pass": true
+    },
+    {
+      "id": "layout-priority",
+      "error": null,
+      "failures": [
+        "~Color#1 is 125.0 wide, expected 200",
+        "~Color is 125.0 wide, expected 50"
+      ],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "layoutPriority gives one view its space first",
+      "pass": false
+    },
+    {
+      "id": "offset-no-layout",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": ".offset moves a view without moving its neighbours",
+      "pass": true
+    },
+    {
+      "id": "zstack-size",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "a ZStack is as big as its biggest child in each direction",
+      "pass": true
+    },
+    {
+      "id": "hstack-spacing",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "HStack(spacing: 12)",
+      "pass": true
+    },
+    {
+      "id": "min-frame",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "frame(minWidth:minHeight:) grows a small view",
+      "pass": true
+    },
+    {
+      "id": "nested-frames",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "the outer frame wins over the inner frame's size",
+      "pass": true
+    },
+    {
+      "id": "spacer-between",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "two Spacers centre a view between them",
+      "pass": true
+    },
+    {
+      "id": "grid-span",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "gridCellColumns spans columns",
+      "pass": true
+    },
+    {
+      "id": "geometry-vstack",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "GeometryReader under a fixed header gets the rest of the height",
+      "pass": true
+    },
+    {
+      "id": "format-percent",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "a percent format",
+      "pass": true
+    },
+    {
+      "id": "format-grouping",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "a number format groups thousands",
+      "pass": true
+    },
+    {
+      "id": "format-currency",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "a currency format",
+      "pass": true
+    },
+    {
+      "id": "string-format",
+      "error": null,
+      "failures": [
+        "does not show \"2.2 and 007\""
+      ],
+      "unsupported": [],
+      "area": "Text",
+      "title": "String(format:) rounds like printf",
+      "pass": false
+    },
+    {
+      "id": "font-sizes",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": ".largeTitle is bigger than .caption",
+      "pass": true
+    },
+    {
+      "id": "optional-interp",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "nil-coalescing inside interpolation",
+      "pass": true
+    },
+    {
+      "id": "foreach-binding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "ForEach($items) edits each row's state",
+      "pass": true
+    },
+    {
+      "id": "enumerated-rows",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "ForEach over enumerated() numbers the rows",
+      "pass": true
+    },
+    {
+      "id": "disclosure",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "DisclosureGroup shows its content when opened",
+      "pass": true
+    },
+    {
+      "id": "sorted-list",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "a sorted list shows rows in order",
+      "pass": true
+    },
+    {
+      "id": "nav-title",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "navigationTitle shows in the bar",
+      "pass": true
+    },
+    {
+      "id": "confirmation-dialog",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "confirmationDialog shows its actions",
+      "pass": true
+    },
+    {
+      "id": "full-screen",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "fullScreenCover shows its content",
+      "pass": true
+    },
+    {
+      "id": "split-view-phone",
+      "error": null,
+      "failures": [
+        "does not show \"Showing Beta\""
+      ],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "NavigationSplitView on iPhone starts at the sidebar",
+      "pass": false
+    },
+    {
+      "id": "tab-selection",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "TabView(selection:) switches tabs in code",
+      "pass": true
+    },
+    {
+      "id": "secure-field",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "SecureField updates its binding",
+      "pass": true
+    },
+    {
+      "id": "toggle-button-style",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Toggle with .button style still toggles",
+      "pass": true
+    },
+    {
+      "id": "slider-value",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Slider starts at its value",
+      "pass": true
+    },
+    {
+      "id": "button-role-cancel",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Button(role:) still runs its action",
+      "pass": true
+    },
+    {
+      "id": "onchange-old-new",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "onChange gets the old and new values",
+      "pass": true
+    },
+    {
+      "id": "task-id",
+      "error": null,
+      "failures": [
+        "does not show \"loaded page 2\""
+      ],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": ".task(id:) runs again when the id changes",
+      "pass": false
+    },
+    {
+      "id": "bindable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Bindable makes bindings to an @Observable model",
+      "pass": true
+    },
+    {
+      "id": "didset",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "a property observer runs on change",
+      "pass": true
+    },
+    {
+      "id": "swift-generic-stack",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a generic Stack struct",
+      "pass": true
+    },
+    {
+      "id": "swift-switch-where",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "switch with associated values and where",
+      "pass": true
+    },
+    {
+      "id": "swift-set-ops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "Set intersection",
+      "pass": true
+    },
+    {
+      "id": "swift-keypath-map",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "map with a key path",
+      "pass": true
+    },
+    {
+      "id": "swift-stride",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "stride(from:to:by:)",
+      "pass": true
+    },
+    {
+      "id": "swift-tuple-switch",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "switch on a tuple with ranges",
+      "pass": true
+    },
+    {
+      "id": "swift-comparable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a Comparable struct sorts with sorted()",
+      "pass": true
+    },
+    {
+      "id": "swift-subscript",
+      "error": "line 2: Custom subscripts aren't supported in the Playground yet",
+      "failures": [
+        "the program did not run"
+      ],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a custom subscript",
+      "pass": false
+    },
+    {
+      "id": "swift-lazy-static",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "static counter and lazy property",
+      "pass": true
+    },
+    {
+      "id": "swift-recursion",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "a recursive function",
+      "pass": true
+    },
+    {
+      "id": "swift-compactmap",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "compactMap drops nils",
+      "pass": true
+    },
+    {
+      "id": "swift-inout",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "an inout parameter",
       "pass": true
     }
   ]

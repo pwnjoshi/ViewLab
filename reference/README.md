@@ -4,6 +4,7 @@ ViewLab runs SwiftUI with its own interpreter and renderer, not Apple's. Learner
 
 - [cases.js](cases.js): SwiftUI programs, each with checks for what a real iPhone shows.
 - [cases-hard.js](cases-hard.js): harder cases (alignment, layout negotiation, navigation flows, observation, menus, more Swift), merged into the same set.
+- [cases-harder.js](cases-harder.js): a third set (layout negotiation, number formats, editable lists, presentation styles, more Swift). Number formats assume the en_US locale.
 - [COMPAT.md](COMPAT.md): the latest score, by area, with every failure and every unsupported view or modifier. Generated.
 - [report.json](report.json): the same, as data. Generated.
 
