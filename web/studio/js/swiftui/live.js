@@ -1342,8 +1342,17 @@ export class LiveSwiftUI {
         case "fontWeight": cur.style.fontWeight = String(WEIGHTS[symName(a0)] ?? 600); break;
         case "bold": if (a0 !== false) cur.style.fontWeight = "700"; break;
         case "italic": cur.style.fontStyle = "italic"; break;
-        case "underline": cur.style.textDecoration = "underline"; break;
-        case "strikethrough": if (a0 !== false) cur.style.textDecoration = "line-through"; break;
+        // underline and strikethrough add up (Text("x").underline().strikethrough() shows both lines)
+        case "underline": case "strikethrough": {
+          if (a0 === false) break;
+          const line = m.name === "underline" ? "underline" : "line-through";
+          const has = (cur.style.textDecorationLine || "").split(" ").filter((x) => x && x !== "none");
+          if (!has.includes(line)) has.push(line);
+          cur.style.textDecorationLine = has.join(" ");
+          const c = colorOf(named("color"), this);
+          if (c) cur.style.textDecorationColor = c;
+          break;
+        }
         case "fontDesign": cur.style.fontFamily = designFont(symName(a0)); break;
         case "monospaced": case "monospacedDigit": cur.style.fontVariantNumeric = "tabular-nums"; if (m.name === "monospaced") cur.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace"; break;
         case "textCase": cur.style.textTransform = symName(a0) === "uppercase" ? "uppercase" : symName(a0) === "lowercase" ? "lowercase" : ""; break;
@@ -1371,7 +1380,14 @@ export class LiveSwiftUI {
         case "zIndex": cur.style.zIndex = String(num(a0) ?? 0); cur.style.position ||= "relative"; break;
         case "ignoresSafeArea": case "edgesIgnoringSafeArea": cur.classList.add("sui-ignore-safe"); break;
         case "hidden": cur.style.visibility = "hidden"; break;
-        case "fixedSize": cur.style.flex = "none"; cur.style.whiteSpace = "nowrap"; break;
+        case "fixedSize": {
+          // fixedSize() fixes both axes; fixedSize(horizontal: false, vertical: true) lets text wrap and only stops it being cut short.
+          const fh = named("horizontal"), fv = named("vertical");
+          const both = fh === undefined && fv === undefined;
+          if (both || fh === true) { cur.style.flex = "none"; cur.style.whiteSpace = "nowrap"; }
+          else if (fv === true) cur.style.flexShrink = "0";
+          break;
+        }
         case "layoutPriority": cur.style.flexShrink = "0"; break;
         case "aspectRatio": case "scaledToFit": case "scaledToFill": {
           const r = num(a0);

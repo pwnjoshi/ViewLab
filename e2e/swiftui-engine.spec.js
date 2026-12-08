@@ -518,3 +518,33 @@ struct ContentView: View {
   expect(out.symbols).toBeGreaterThanOrEqual(2); // apple.logo and mic drawn, not the fallback square
   expect(errors).toEqual([]);
 });
+
+test("live app: fixedSize(horizontal: false, vertical: true) wraps text in its frame; underline and strikethrough together", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;inset:0;z-index:99999"; document.body.append(host);
+    const live = new LiveSwiftUI(host, { maxScale: 1 });
+    live.load(`import SwiftUI
+struct ContentView: View {
+    var body: some View {
+        VStack {
+            Text("Not yet. It is waiting for the Finance estimate.").fixedSize(horizontal: false, vertical: true).frame(width: 150)
+            Text("Both").underline().strikethrough()
+            Text("One line").fixedSize()
+        }
+    }
+}`, { keepState: false });
+    const t = [...host.querySelectorAll(".sui-text")];
+    const s = (i) => getComputedStyle(t[i]);
+    return { wrap: s(0).whiteSpace, lines: t[0].getBoundingClientRect().height / parseFloat(s(0).lineHeight), deco: s(1).textDecorationLine, fixed: s(2).whiteSpace };
+  });
+  expect(out.wrap).not.toBe("nowrap");
+  expect(out.lines).toBeGreaterThan(1.5);
+  expect(out.deco).toContain("underline");
+  expect(out.deco).toContain("line-through");
+  expect(out.fixed).toBe("nowrap");
+  expect(errors).toEqual([]);
+});
