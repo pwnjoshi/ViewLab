@@ -47,7 +47,8 @@ if (process.argv.includes("--vite")) {
   const { execSync } = await import("node:child_process");
   execSync("npx vite build --logLevel warn", { cwd: root, stdio: "inherit" });
   const built = join(root, "build-vite");
-  for (const d of ["studio/js", "studio/css"]) rmSync(join(out, d), { recursive: true, force: true });
+  // studio/css stays: the pages Vite doesn't bundle (404, about, privacy, terms) link those stylesheets directly.
+  rmSync(join(out, "studio/js"), { recursive: true, force: true });
   for (const n of readdirSync(built)) cpSync(join(built, n), join(out, n), { recursive: true });
   // keep the web manifest at the root (its start_url and scope are relative to where it lives)
   for (const f of readdirSync(join(out, "assets"))) if (f.endsWith(".webmanifest")) rmSync(join(out, "assets", f));
