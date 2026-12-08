@@ -664,6 +664,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
 
   function setMember(obj, name, value, node, env) {
+    if (ui && obj instanceof SSym && ui.setMember?.(obj, name, value)) return;
     if (obj instanceof STuple) {
       const i = /^\d+$/.test(name) ? Number(name) : (obj.labels ?? []).indexOf(name);
       if (i < 0 || i >= obj.items.length) fail(`Value of tuple type '${typeDesc(obj)}' has no member '${name}'`, node);
@@ -682,7 +683,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (obj instanceof SStruct || obj instanceof SObject) {
       let prop = null;
       for (let d = obj.def; d && !prop; d = d.superDef) prop = d.stored.find((s) => s.name === name);
-      if (prop && obj.fields.get(name) instanceof SBox) { obj.fields.get(name).set(value); return; } // @State / @Binding
+      if (prop && obj.fields.get(name) instanceof SBox) { const box = obj.fields.get(name), cur = box.get(); box.set(typeof cur === "number" && typeof value === "bigint" ? coerce(value, prop.type ?? inferType(cur), node) : value); return; } // @State / @Binding
       if (prop) {
         const se = selfEnv(env);
         const initializing = se && se.inInit && se.self === obj;
@@ -1644,7 +1645,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (f.member) { const se = f.env; if (!se.selfMutable && !(se.self instanceof SObject) && !(se.self.fields?.get(node.name) instanceof SBox)) fail(`Cannot ${what} on immutable value: 'self' is immutable (mark the method 'mutating')`, at); return; }
         const b = f.b;
         if (b.ref) return;
-        if (b.isLet && !(b.v instanceof SObject)) fail(`Cannot ${what} on immutable value: '${node.name}' is a 'let' constant`, at);
+        if (b.isLet && !(b.v instanceof SObject) && !(b.v instanceof SSym && b.v.gx)) fail(`Cannot ${what} on immutable value: '${node.name}' is a 'let' constant`, at);
         return;
       }
       case "self": {

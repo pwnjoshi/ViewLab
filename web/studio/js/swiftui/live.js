@@ -14,6 +14,7 @@ import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL
 import { h, icon } from "../icons.js";
 import { Preview } from "../render.js";
 import { makeProject } from "../model.js";
+import { snapshot as animSnapshot, animate, resumeLoops, timingOf, DEFAULT_TIMING } from "./animate.js";
 
 // capitalized SwiftUI names that are values, not views
 // SwiftUI, Charts and MapKit names the preview knows (anything else called like a view is "Cannot find … in scope")
@@ -51,6 +52,38 @@ const GROW_KINDS = new Set(["List", "Form", "ScrollView", "TabView", "Navigation
   "RoundedRectangle", "Circle", "Capsule", "Ellipse", "LinearGradient", "RadialGradient", "AngularGradient", "Map", "TextEditor", "GeometryReader", "Chart", "ContentUnavailableView"]);
 const INJECTED = /^@(Environment|EnvironmentObject|FocusState|Namespace|GestureState|AccessibilityFocusState|Query)$/;
 
+/** Identity used to match an element across renders: its place in the tree plus what kind of view it is,
+ *  so an if/else that shifts positions does not pair a card with a button. */
+/** A redraw replaces every element. Animations still running on the old ones (a withAnimation while a
+ *  TimelineView ticks, say) carry on, at the same point, on the new element with the same key. */
+function carryAnimations(root) {
+  const moving = [];
+  for (const a of root.getAnimations({ subtree: true })) {
+    const fx = /** @type {KeyframeEffect | null} */ (a.effect);
+    const t = /** @type {HTMLElement | null} */ (fx?.target ?? null);
+    if (!fx || !t?.dataset?.p || a.playState === "finished" || fx.getTiming().iterations === Infinity) continue; // repeatForever: resumeLoops restarts those
+    const kf = fx.getKeyframes();
+    if (!kf.some((k) => Object.keys(k).some((p) => !["offset", "easing", "composite", "computedOffset"].includes(p)))) continue; // a clock for a drawing loop: it keeps time detached
+    moving.push({ key: t.dataset.p, old: t, kf, timing: fx.getTiming(), at: a.currentTime });
+  }
+  const ghosts = [...root.querySelectorAll(":scope > .sui-ghost")];
+  const olds = [...root.querySelectorAll("[data-p]")];
+  return () => {
+    if (ghosts.length) root.append(...ghosts);
+    const byKey = new Map();
+    for (const n of /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll("[data-p]"))) if (!byKey.has(n.dataset.p)) byKey.set(n.dataset.p, n);
+    for (const o of /** @type {HTMLElement[]} */ (olds)) { const n = byKey.get(o.dataset.p); if (n && n !== o) /** @type {any} */ (o).__next = n; }
+    for (const m of moving) {
+      const n = byKey.get(m.key);
+      if (!n) continue;
+      if (m.old.style.transformOrigin) n.style.transformOrigin = m.old.style.transformOrigin;
+      const a = n.animate(/** @type {Keyframe[]} */ (m.kf), /** @type {any} */ (m.timing));
+      if (m.at !== null) a.currentTime = m.at;
+    }
+  };
+}
+const animKey = (v, ctx) => `${ctx.path}~${v?.kind ?? v?.def?.name ?? typeof v}`;
+
 export class LiveSwiftUI {
   /** @param {HTMLElement} host  the element the phone is drawn in */
   constructor(host, { onStatus = (/** @type {any} */ _s) => {}, onLog = (/** @type {string} */ _t) => {}, maxScale = 0.6, images = (/** @type {string} */ _n) => /** @type {string | null} */ (null),
@@ -67,6 +100,15 @@ export class LiveSwiftUI {
     this.appeared = new Map();     // path → onDisappear action, for views that appeared last render
     this.changes = new Map();      // path → last onChange value
     this.lastDepth = new Map();    // NavigationStack path → stack depth last render (for the push animation)
+    /** @type {any} the animation withAnimation asked for, used by the next redraw */
+    this.pendingAnim = null;
+    this.loops = new Map();        // view key → a repeating animation (.repeatForever) to restart after redraws
+    /** @type {(() => void)[]} */ this.canvasDraws = []; // Canvas and Shape drawings to run once the new screen is in place
+    this.tagN = new Map();         // view path → elements tagged with it this render
+    /** @type {number | null} how soon a TimelineView wants the next frame (ms) */
+    this.timelineMs = null;
+    /** @type {any} */
+    this.timelineTimer = null;
     this.api = null;
     this.root = null;
     this.mount();
@@ -188,7 +230,13 @@ export class LiveSwiftUI {
         switch (name) {
           case "UUID": return new SBuiltin("UUID", () => `${(++uuid).toString(16).padStart(8, "0")}-uuid`);
           case "Date": return new SBuiltin("Date", (args) => dateVal(args[0] ? Number(args[0].v) * 1000 : Date.now()));
-          case "withAnimation": case "withTransaction": return new SBuiltin(name, (args) => { const f = args.find((a) => a.v instanceof SFunc || a.v instanceof SBuiltin); return f ? self.api.call(f.v) : undefined; });
+          case "withAnimation": case "withTransaction": return new SBuiltin(name, (args) => {
+            // the change inside is drawn animated: the next redraw tweens from the old screen
+            const f = args.find((a) => a.v instanceof SFunc || a.v instanceof SBuiltin);
+            const an = args.find((a) => a !== f)?.v;
+            if (name === "withAnimation" && an !== NIL) self.pendingAnim = an === undefined ? { ...DEFAULT_TIMING } : animTiming(an);
+            return f ? self.api.call(f.v) : undefined;
+          });
           case "NavigationPath": return new SBuiltin(name, () => new SArray([]));
           case "CGFloat": return new SBuiltin(name, (args) => Number(args[0]?.v ?? 0));
           case "Path": return new SBuiltin("Path", (args) => {
@@ -208,6 +256,16 @@ export class LiveSwiftUI {
         return undefined;
       },
       sym: (name) => new SSym([name]),
+      /** context.opacity = 0.5 and context.blendMode = .multiply on a Canvas's GraphicsContext */
+      setMember(v, name, value) {
+        if (v instanceof SSym && v.path[0] === "__gctx") {
+          const c = v.gx.c;
+          if (name === "opacity") c.globalAlpha = num(value) ?? 1;
+          if (name === "blendMode") c.globalCompositeOperation = { multiply: "multiply", screen: "screen", overlay: "overlay", plusLighter: "lighter", difference: "difference", normal: "source-over" }[symName(value) ?? "normal"] ?? "source-over";
+          return true;
+        }
+        return false;
+      },
       // `await Task.sleep(…)`: the rest of the task runs after the wait, then the app redraws
       later: (ms, fn) => {
         const api = self.api;
@@ -230,6 +288,8 @@ export class LiveSwiftUI {
       member(v, name) {
         if (v instanceof SView && v.kind === "__config") return name === "isPressed" ? false : (v.args.find((a) => a.label === name)?.v ?? NIL);
         if (v instanceof SView) {
+          // Circle().path(in: rect) gives a Path (custom Shapes and Canvas use it)
+          if (name === "path" && SHAPE_KINDS.has(v.kind)) return new SBuiltin(name, (args) => shapePath(v, rectOf(args[0]?.v) ?? makeRect(0, 0, 0, 0)));
           return new SBuiltin(name, (args) => new SView(v.kind, v.args, [...v.mods, { name, args: args.map((a) => ({ label: a.label ?? null, v: a.v })) }]));
         }
         if (v instanceof SBox) {
@@ -248,6 +308,8 @@ export class LiveSwiftUI {
             return new SBuiltin(name, (args) => new SView("__pathview", [{ label: null, v }], [{ name, args: args.map((a) => ({ label: a.label ?? null, v: a.v })) }]));
           }
           if (v.path[0] === "__rect") return rectMember(v, name);
+          if (v.path[0] === "__gctx") return gctxMember(v, name, self);
+          if (v.path[0] === "__timeline") return name === "date" ? dateVal(v.t ?? Date.now()) : undefined;
           if ((v.path[0] === "CGPoint" || v.path[0] === "CGSize") && v.args && v.path.length === 1) {
             const f = v.args.find((a) => a.label === name)?.v;
             if (f !== undefined) return f;
@@ -296,7 +358,11 @@ export class LiveSwiftUI {
     // the chosen appearance; a .preferredColorScheme in the app overrides it while drawing
     if (this.dark) this.screen.classList.toggle("dark", !!this.dark());
     let taskError = null; // an error in onAppear / task / onChange stops the app, as on a phone
+    let old = null, animNow = null;
+    this.timelineMs = null;
     for (let pass = 0; pass < 6; pass++) {
+      this.tagN = new Map();
+      this.canvasDraws = [];
       this.appearNow = new Map();
       this.pending = [];
       this.presented = [];
@@ -306,7 +372,15 @@ export class LiveSwiftUI {
       let el, overlays;
       try { el = this.screenRoot(this.rootValue, ctx); overlays = this.drawPresentations(); }
       catch (e) { if (e?.swift) { this.showError(e.swift); return { ok: false, error: e.swift }; } throw e; }
+      // an animated change: measure the old screen before it is replaced
+      if (this.appEl.querySelector("[data-p]") && (this.pendingAnim || this.loops.size || this.appEl.querySelector("[data-anim]"))) {
+        old = animSnapshot(this.appEl);
+        if (this.pendingAnim) { animNow = this.pendingAnim; this.pendingAnim = null; }
+      }
+      const carry = carryAnimations(this.appEl);
       this.appEl.replaceChildren(el, ...overlays);
+      carry();
+      for (const d of this.canvasDraws) d(); // Canvas content is there in the same frame: no blank flash while a TimelineView ticks
       // views that left the screen
       for (const [path, f] of this.appeared) if (!this.appearNow.has(path) && f) this.exec(f);
       this.appeared = this.appearNow;
@@ -317,10 +391,43 @@ export class LiveSwiftUI {
     }
     if (taskError) { this.showError(taskError); return { ok: false, error: taskError }; }
     this.restore(keep);
+    this.runAnimations(old, animNow);
+    this.scheduleTimeline();
     this.flushLog();
     if (this.error) { this.onStatus({ ok: false, error: this.error }); return { ok: false, error: this.error }; }
     this.onStatus({ ok: true });
     return { ok: true };
+  }
+
+  /** Plays the animations for this redraw: implicit .animation(_, value:) first, then withAnimation. */
+  runAnimations(old, animNow) {
+    if (this.loops.size) resumeLoops(this.appEl, this.loops);
+    if (!old) return;
+    const done = new Set();
+    const redraw = (el, sv) => el.__redraw?.(sv);
+    try {
+      for (const el of /** @type {NodeListOf<HTMLElement>} */ (this.appEl.querySelectorAll("[data-anim]"))) {
+        const was = old.map.get(el.dataset.p);
+        if (!was || (el.dataset.animv !== "*" && was.animv === el.dataset.animv)) continue;
+        animate(old, this.appEl, el, parseTiming(el.dataset.anim), done, this.loops, redraw);
+      }
+      if (animNow) animate(old, this.appEl, this.appEl, animNow, done, this.loops, redraw);
+    } catch (e) { console.warn("animation", e); }
+  }
+  /** TimelineView: draw again when its schedule says so. */
+  scheduleTimeline() {
+    clearTimeout(this.timelineTimer);
+    if (!this.timelineMs) return;
+    const api = this.api;
+    this.timelineTimer = setTimeout(() => { if (this.api === api && this.appEl.isConnected) this.render(); }, Math.max(16, this.timelineMs));
+  }
+  /** Marks an element with its view path, so the next redraw can find it again. */
+  tag(el, path) {
+    if (!(el instanceof HTMLElement) || el.dataset.p) return el;
+    const n = this.tagN.get(path) ?? 0;
+    this.tagN.set(path, n + 1);
+    el.dataset.p = n ? `${path}#${n}` : path;
+    return el;
   }
 
   rootCtx() {
@@ -464,6 +571,9 @@ export class LiveSwiftUI {
 
   /** Draws one view value (a user View struct, an SView, a string from a builder…). */
   view(v, ctx) {
+    return this.tag(this.viewInner(v, ctx), animKey(v, ctx));
+  }
+  viewInner(v, ctx) {
     if (v instanceof SStruct && (v.def.protocols?.includes("Shape") || v.def.protocols?.includes("InsettableShape")) && !v.def.computed?.has("body")) return this.customShape(v);
     if (v instanceof SView && v.kind === "__pathview") return this.mods(this.pathView(v.args[0].v, null), v, ctx);
     if (v instanceof SSym && v.path[0] === "__path") return this.pathView(v, null);
@@ -499,7 +609,7 @@ export class LiveSwiftUI {
     }
     // modifiers that change the context for the content (environment, tint, disabled, font…) apply first
     const cctx = this.contextMods(v, ctx);
-    const el = this.base(v, cctx);
+    const el = this.tag(this.base(v, cctx), animKey(v, ctx));
     return this.mods(el, v, cctx);
   }
 
@@ -706,7 +816,18 @@ export class LiveSwiftUI {
       }
       case "Chart": return this.chart(v, ctx);
       case "Map": return h("div", { class: "sui-map sui-grow-both" }, sfIcon("map", 40), h("span", { text: "Map" }));
-      case "Canvas": case "TimelineView": case "SpriteView": case "VideoPlayer":
+      case "Canvas": return this.canvasView(v, ctx);
+      case "TimelineView": {
+        // TimelineView(.animation) { timeline in … }: redrawn on its schedule with timeline.date
+        const sched = a(null, 0);
+        const kind = sched instanceof SSym ? sched.path[sched.path.length - 1] : "animation";
+        const by = num(sched instanceof SSym ? sched.args?.find((x) => x.label === "by" || x.label === "minimumInterval")?.v : null);
+        const ms = kind === "periodic" ? (by ?? 1) * 1000 : kind === "everyMinute" ? 60000 - (Date.now() % 60000) : kind === "explicit" ? null : by ? by * 1000 : 33;
+        if (ms) this.timelineMs = Math.min(this.timelineMs ?? Infinity, ms);
+        const tl = new SSym(["__timeline"]); tl.t = Date.now();
+        return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"), [tl])), ctx, "z");
+      }
+      case "SpriteView": case "VideoPlayer":
         return h("div", { class: "sui-placeholder" }, h("span", { text: `${v.kind} is drawn on a real iPhone only` }));
       case "WindowGroup": case "Window": case "Scene":
         return this.stackOf(this.flat(this.builder(closure(null))), ctx, "z");
@@ -812,7 +933,9 @@ export class LiveSwiftUI {
         lastW = w; lastH = hh;
         try { draw(pathOf(w, hh)); } catch (e) { pe.setAttribute("d", ""); el.dataset.err = String(e?.message ?? e); }
       };
+      this.canvasDraws.push(go); // drawn as soon as the screen is in place, so a redraw never shows it blank
       requestAnimationFrame(go);
+      /** @type {any} */ (el).__redrawNow = () => { lastW = -1; go(); };
       if (typeof ResizeObserver !== "undefined") { const ro = new ResizeObserver(() => { if (!el.isConnected) { ro.disconnect(); return; } go(); }); requestAnimationFrame(() => ro.observe(el)); }
     }
     return el;
@@ -820,7 +943,37 @@ export class LiveSwiftUI {
   /** struct Triangle: Shape { func path(in rect: CGRect) -> Path { … } } */
   customShape(v) {
     const api = this.api;
-    return this.pathView(null, (w, hh) => api.invoke(v, "path", [{ label: "in", v: makeRect(0, 0, w, hh) }]));
+    let cur = v;
+    const el = this.pathView(null, (w, hh) => api.invoke(cur, "path", [{ label: "in", v: makeRect(0, 0, w, hh) }]));
+    /** @type {any} */ (el).__shape = v;
+    /** @type {any} */ (el).__redraw = (sv) => { cur = sv; /** @type {any} */ (el).__redrawNow?.(); };
+    return el;
+  }
+
+  /** Canvas { context, size in … }: drawn with the 2D canvas through a GraphicsContext stand-in. */
+  canvasView(v, ctx) {
+    const fn = arg(v, "renderer") ?? arg(v, null, "closure");
+    const cv = h("canvas", { class: "sui-canvas" });
+    const el = h("div", { class: "sui-canvas-host sui-grow-both" }, cv);
+    const api = this.api;
+    let lastW = -1, lastH = -1;
+    const draw = () => {
+      if (!el.isConnected || !(fn instanceof SFunc)) return;
+      const w = el.clientWidth, hh = el.clientHeight;
+      if (w === lastW && hh === lastH) return;
+      lastW = w; lastH = hh;
+      const dpr = 2;
+      cv.width = Math.max(1, Math.round(w * dpr)); cv.height = Math.max(1, Math.round(hh * dpr));
+      cv.style.width = w + "px"; cv.style.height = hh + "px";
+      const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext("2d"));
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = new SSym(["__gctx"]); g.gx = { c, el, live: this };
+      try { api.call(fn, [g, geoSize(w, hh)]); delete el.dataset.err; } catch (e) { el.dataset.err = String(e?.message ?? e); }
+    };
+    this.canvasDraws.push(draw);
+    requestAnimationFrame(draw);
+    if (typeof ResizeObserver !== "undefined") { const ro = new ResizeObserver(() => { if (!el.isConnected) { ro.disconnect(); return; } draw(); }); requestAnimationFrame(() => ro.observe(el)); }
+    return el;
   }
 
   shape(v, ctx) {
@@ -1754,8 +1907,23 @@ export class LiveSwiftUI {
         case "help": cur.title = str(a0, this); break;
         case "preferredColorScheme": if (symName(a0)) this.screen.classList.toggle("dark", symName(a0) === "dark"); break;
         case "scrollContentBackground": if (symName(a0) === "hidden") cur.classList.add("sui-no-bg"); break;
-        default: break; // animation, transition, keyboardType… have no effect in the preview
+        case "animation": {
+          // .animation(.spring, value: x): this view animates when x changes; .animation(.default) on any change
+          if (a0 === NIL || a0 === undefined) break;
+          cur.dataset.anim = JSON.stringify(animTiming(a0), (k, x) => (x === Infinity ? "Infinity" : x));
+          const val = named("value");
+          cur.dataset.animv = val === undefined ? "*" : this.api.describe(val);
+          break;
+        }
+        case "transition": cur.dataset.tr = transitionSpec(a0); break;
+        case "matchedGeometryEffect": cur.dataset.mg = `${this.api.describe(named("id") ?? a0)}@${this.api.describe(named("in") ?? "")}`; break;
+        case "contentTransition": break;
+        default: break; // keyboardType… have no effect in the preview
       }
+    }
+    // animation marks set on an inner wrapper belong to the whole modified view
+    if (cur !== el) for (let x = el; x && x !== cur; x = x.parentElement) {
+      for (const k of ["anim", "animv", "tr", "mg"]) if (x.dataset[k] !== undefined && cur.dataset[k] === undefined) { cur.dataset[k] = x.dataset[k]; delete x.dataset[k]; }
     }
     return cur;
   }
@@ -1997,6 +2165,177 @@ function arg(v, label, i) {
   return unl[i ?? 0]?.v;
 }
 const truthy = (v) => v === true || (v instanceof SOpt && truthy(v.v));
+/** The timing of a SwiftUI Animation value (.easeInOut(duration: 1).repeatForever(), .spring, Animation.linear …). */
+function animTiming(v) {
+  const chain = [];
+  const argMap = (args) => {
+    const m = new Map();
+    (args ?? []).forEach((a, i) => { const x = a.v === true ? 1 : a.v === false ? 0 : num(a.v); if (x !== null) m.set(a.label ?? `_${i}`, x); });
+    return m;
+  };
+  const walk = (s) => {
+    if (!(s instanceof SSym)) return;
+    if (s.base) walk(s.base);
+    s.path.forEach((n, i) => { if (n !== "Animation") chain.push([n, i === s.path.length - 1 ? argMap(s.args) : new Map()]); });
+  };
+  walk(v);
+  return chain.length ? timingOf(chain) : { ...DEFAULT_TIMING };
+}
+function parseTiming(json) {
+  try { const t = JSON.parse(json ?? "{}"); if (t.iterations === "Infinity" || t.iterations === null) t.iterations = Infinity; return t; } catch { return { ...DEFAULT_TIMING }; }
+}
+/** A .transition(…) value as a short spec for the animator: "opacity", "scale", "slide", "move:bottom", "asym:a|b", "a+b". */
+function transitionSpec(v) {
+  if (!(v instanceof SSym)) return "opacity";
+  const last = v.path[v.path.length - 1];
+  const rest = () => { if (v.path.length > 1) { const r = new SSym(v.path.slice(0, -1)); r.base = v.base; return r; } return v.base; };
+  const named = (l) => v.args?.find((a) => a.label === l)?.v;
+  switch (last) {
+    case "combined": return `${transitionSpec(rest())}+${transitionSpec(named("with") ?? v.args?.[0]?.v)}`;
+    case "asymmetric": return `asym:${transitionSpec(named("insertion"))}|${transitionSpec(named("removal"))}`;
+    case "move": return `move:${symName(named("edge") ?? v.args?.[0]?.v) ?? "bottom"}`;
+    case "push": return `push:${symName(named("from") ?? v.args?.[0]?.v) ?? "trailing"}`;
+    case "scale": { const k = num(named("scale") ?? v.args?.[0]?.v); return k !== null ? `scale:${k}` : "scale"; }
+    case "offset": return `offset:${num(named("x")) ?? 0},${num(named("y")) ?? 0}`;
+    case "slide": case "opacity": case "identity": return last;
+    case "AnyTransition": return "opacity";
+    default: return v.base ? transitionSpec(v.base) : "opacity";
+  }
+}
+const SHAPE_KINDS = new Set(["Rectangle", "RoundedRectangle", "Circle", "Ellipse", "Capsule", "UnevenRoundedRectangle"]);
+/** Circle().path(in: rect) and friends as a Path value. */
+function shapePath(v, r) {
+  const p = newPath();
+  const rect = (x, y, w, hh) => makeRect(x, y, w, hh);
+  if (v.kind === "Circle") { const d = Math.min(r.w, r.h); p.cmds.push(["addEllipse", [{ label: "in", v: rect(r.x + (r.w - d) / 2, r.y + (r.h - d) / 2, d, d) }]]); }
+  else if (v.kind === "Ellipse") p.cmds.push(["addEllipse", [{ label: "in", v: r }]]);
+  else if (v.kind === "Capsule") p.cmds.push(["addRoundedRect", [{ label: "in", v: r }, { label: "cornerRadius", v: Math.min(r.w, r.h) / 2 }]]);
+  else if (v.kind === "RoundedRectangle") p.cmds.push(["addRoundedRect", [{ label: "in", v: r }, { label: "cornerRadius", v: num(arg(v, "cornerRadius")) ?? 10 }]]);
+  else p.cmds.push(["addRect", [{ label: null, v: r }]]);
+  return p;
+}
+/** A CSS colour (maybe a var() or color-mix()) as something a 2D canvas understands. */
+function canvasColor(css, el) {
+  if (!css) return "#000";
+  if (!/var\(|color-mix/.test(css)) return css;
+  const probe = document.createElement("span");
+  probe.style.color = css; probe.style.display = "none";
+  el.append(probe);
+  const c = getComputedStyle(probe).color;
+  probe.remove();
+  return c || "#000";
+}
+/** GraphicsContext.Shading: .color(.red), a Color, .linearGradient(…), .radialGradient(…), .conicGradient(…) */
+function canvasShading(sh, gx) {
+  const { c, el, live } = gx;
+  if (sh instanceof SSym) {
+    const last = sh.path[sh.path.length - 1];
+    const a = (l) => sh.args?.find((x) => x.label === l)?.v;
+    const stopsOf = (gv) => {
+      const g = gv ?? sh.args?.[0]?.v;
+      const cols = g instanceof SView || g instanceof SSym ? listOf(arg(/** @type {any} */ (g), "colors") ?? /** @type {any} */ (g).args?.find((x) => x.label === "colors")?.v, live) : listOf(g, live);
+      return cols.map((col) => canvasColor(colorOf(col, live), el));
+    };
+    if (last === "color" && sh.args) return canvasColor(colorOf(sh.args[0]?.v, live), el);
+    if (last === "linearGradient" || last === "radialGradient" || last === "conicGradient") {
+      const cs = stopsOf(null);
+      let grad;
+      if (last === "linearGradient") { const [x0, y0] = ptOf(a("startPoint")) ?? [0, 0], [x1, y1] = ptOf(a("endPoint")) ?? [0, 100]; grad = c.createLinearGradient(x0, y0, x1, y1); }
+      else if (last === "radialGradient") { const [cx, cy] = ptOf(a("center")) ?? [0, 0]; grad = c.createRadialGradient(cx, cy, num(a("startRadius")) ?? 0, cx, cy, num(a("endRadius")) ?? 100); }
+      else { const [cx, cy] = ptOf(a("center")) ?? [0, 0]; grad = c.createConicGradient((angleDeg(a("angle")) * Math.PI) / 180, cx, cy); }
+      cs.forEach((col, i) => grad.addColorStop(cs.length > 1 ? i / (cs.length - 1) : 0, col));
+      return grad;
+    }
+  }
+  return canvasColor(colorOf(sh, live) ?? "var(--label)", el);
+}
+function toPath2D(p) {
+  if (p instanceof SSym && p.path[0] === "__path") return new Path2D(pathD(p.cmds ?? []));
+  if (p instanceof SView && SHAPE_KINDS.has(p.kind)) return null;
+  return new Path2D();
+}
+/** The members of a Canvas's GraphicsContext. */
+function gctxMember(g, name, host) {
+  const gx = g.gx, c = gx.c, live = gx.live;
+  const A = (args, l) => args.find((x) => x.label === l)?.v;
+  const fnOf = (f) => new SBuiltin(name, f);
+  switch (name) {
+    case "fill": return fnOf((args) => { c.save(); c.fillStyle = canvasShading(A(args, "with"), gx); const st = A(args, "style"); c.fill(toPath2D(args[0]?.v) ?? new Path2D(), st instanceof SSym && /eoFill|evenOdd/.test(st.path.join(".")) ? "evenodd" : "nonzero"); c.restore(); return undefined; });
+    case "stroke": return fnOf((args) => {
+      c.save();
+      c.strokeStyle = canvasShading(A(args, "with"), gx);
+      const st = A(args, "style");
+      c.lineWidth = num(A(args, "lineWidth")) ?? (st instanceof SView ? num(arg(st, "lineWidth")) : null) ?? 1;
+      if (st instanceof SView) {
+        const cap = symName(arg(st, "lineCap")), join = symName(arg(st, "lineJoin"));
+        if (cap) c.lineCap = cap === "round" ? "round" : cap === "square" ? "square" : "butt";
+        if (join) c.lineJoin = join === "round" ? "round" : join === "bevel" ? "bevel" : "miter";
+        const dash = listOf(arg(st, "dash"), live).map((x) => num(x) ?? 0); if (dash.length) c.setLineDash(dash);
+      }
+      c.stroke(toPath2D(args[0]?.v) ?? new Path2D());
+      c.restore();
+      return undefined;
+    });
+    case "draw": return fnOf((args) => { drawOnCanvas(gx, args[0]?.v, A(args, "at"), A(args, "in"), A(args, "anchor")); return undefined; });
+    case "translateBy": return fnOf((args) => { c.translate(num(A(args, "x")) ?? 0, num(A(args, "y")) ?? 0); return undefined; });
+    case "scaleBy": return fnOf((args) => { c.scale(num(A(args, "x")) ?? 1, num(A(args, "y")) ?? 1); return undefined; });
+    case "rotate": return fnOf((args) => { c.rotate((angleDeg(A(args, "by") ?? args[0]?.v) * Math.PI) / 180); return undefined; });
+    case "clip": return fnOf((args) => { c.clip(toPath2D(A(args, "to") ?? args[0]?.v) ?? new Path2D()); return undefined; });
+    case "addFilter": return fnOf((args) => {
+      const f = args[0]?.v;
+      if (f instanceof SSym) {
+        const k = f.path[f.path.length - 1], fa = (l) => f.args?.find((x) => x.label === l)?.v;
+        if (k === "blur") c.filter = `blur(${num(fa("radius")) ?? 0}px)`;
+        if (k === "shadow") { c.shadowColor = canvasColor(colorOf(fa("color"), live) ?? "rgba(0,0,0,.33)", gx.el); c.shadowBlur = num(fa("radius")) ?? 0; c.shadowOffsetX = num(fa("x")) ?? 0; c.shadowOffsetY = num(fa("y")) ?? 0; }
+      }
+      return undefined;
+    });
+    case "drawLayer": return fnOf((args) => { const f = args.find((x) => x.v instanceof SFunc)?.v; c.save(); if (f) host.api?.call?.(f, [g]); c.restore(); return undefined; });
+    case "resolve": return fnOf((args) => args[0]?.v);
+    case "opacity": return c.globalAlpha;
+    case "size": return geoSize(gx.el.clientWidth, gx.el.clientHeight);
+  }
+  return undefined;
+}
+/** context.draw(Text(…) / Image(systemName:), at: point, anchor:) or in: rect */
+function drawOnCanvas(gx, view, at, inRect, anchor) {
+  const { c, el, live } = gx;
+  if (!(view instanceof SView)) { if (typeof view === "string") view = new SView("Text", [{ label: null, v: view }]); else return; }
+  const mod = (n) => view.mods.find((m) => m.name === n)?.args[0]?.v;
+  const col = canvasColor(colorOf(mod("foregroundStyle") ?? mod("foregroundColor"), live) ?? "var(--label)", el);
+  const r = rectOf(inRect);
+  const [px, py] = r ? [r.x + r.w / 2, r.y + r.h / 2] : ptOf(at) ?? [0, 0];
+  const an = symName(anchor) ?? "center";
+  if (view.kind === "Text") {
+    const text = str(arg(view, null, 0), live);
+    let font = fontCss(mod("font"), live) ?? "17px -apple-system, system-ui, sans-serif";
+    if (view.mods.some((m) => m.name === "bold")) font = font.replace(/^(\d{3} )?/, "700 ");
+    c.save();
+    c.font = font.replace(/\/[\d.]+px/, "");
+    c.fillStyle = col;
+    c.textAlign = /eading/.test(an) ? "left" : /railing/.test(an) ? "right" : "center";
+    c.textBaseline = /^top/.test(an) ? "top" : /^bottom/.test(an) ? "bottom" : "middle";
+    c.fillText(text, px, py);
+    c.restore();
+    return;
+  }
+  if (view.kind === "Image" && arg(view, "systemName") !== undefined) {
+    const size = r ? Math.min(r.w, r.h) : 24;
+    const svg = icon(str(arg(view, "systemName"), live), { size });
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    svg.setAttribute("color", col);
+    const src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML.replace(/currentColor/g, col));
+    const put = (img) => c.drawImage(img, px - size / 2, py - size / 2, size, size);
+    const ready = CANVAS_IMAGES.get(src);
+    if (ready?.complete) { put(ready); return; } // drawn before: no wait, so a ticking TimelineView does not flash it
+    const img = ready ?? new Image();
+    const tr = c.getTransform(), alpha = c.globalAlpha;
+    img.addEventListener("load", () => { c.save(); c.setTransform(tr); c.globalAlpha = alpha; put(img); c.restore(); }, { once: true });
+    if (!ready) { if (CANVAS_IMAGES.size > 200) CANVAS_IMAGES.clear(); CANVAS_IMAGES.set(src, img); img.src = src; }
+  }
+}
+/** Symbol images already loaded for Canvas drawing, by data URL. */
+const CANVAS_IMAGES = new Map();
 /** Inline Markdown as DOM nodes (the subset SwiftUI's Text renders). */
 function markdown(src) {
   const out = [];
@@ -2280,6 +2619,7 @@ function dateMember(d, name) {
   switch (name) {
     case "timeIntervalSince1970": return t / 1000;
     case "formatted": return new SBuiltin("formatted", (args) => dateFormat(d, args[0]?.v, args[1]?.v));
+    case "timeIntervalSinceReferenceDate": return t / 1000 - 978307200;
     case "addingTimeInterval": return new SBuiltin(name, (args) => dateVal(t + Number(args[0]?.v ?? 0) * 1000));
     case "timeIntervalSince": return new SBuiltin(name, (args) => (t - (args[0]?.v?.t ?? 0)) / 1000);
     case "description": return new Date(t).toISOString();

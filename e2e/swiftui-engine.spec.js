@@ -681,3 +681,86 @@ struct ContentView: View {
   expect(out.text).toContain("Checkout");
   expect(errors).toEqual([]);
 });
+
+test("live app: withAnimation moves, recolours and grows views; .animation(value:), transitions, matchedGeometryEffect, trimmed rings and custom Shapes animate; Canvas draws; TimelineView ticks", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;inset:0;z-index:99999"; document.body.append(host);
+    const live = new LiveSwiftUI(host, { maxScale: 1 });
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const tap = (t) => /** @type {HTMLElement} */ ([...host.querySelectorAll("button")].find((b) => b.textContent.trim() === t)).click();
+    const props = () => [...new Set(document.getAnimations().filter((a) => host.contains(/** @type {any} */ (a.effect)?.target)).flatMap((a) => /** @type {any} */ (a.effect).getKeyframes().flatMap((k) => Object.keys(k))))];
+    const r = live.load(`import SwiftUI
+struct Pie: Shape {
+    var end: Double
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        p.move(to: c)
+        p.addArc(center: c, radius: rect.width / 2, startAngle: .degrees(-90), endAngle: .degrees(end - 90), clockwise: false)
+        p.closeSubpath()
+        return p
+    }
+}
+struct ContentView: View {
+    @State private var on = false
+    @State private var n = 0
+    @State private var end = 30.0
+    var body: some View {
+        VStack {
+            Circle().fill(on ? Color.pink : Color.blue).frame(width: on ? 80 : 40, height: on ? 80 : 40).offset(x: on ? 40 : -40)
+            Rectangle().fill(.green).frame(width: CGFloat(40 + n * 40), height: 20).animation(.spring(duration: 1), value: n)
+            if on { Text("Hello").transition(.slide) }
+            Circle().trim(from: 0, to: on ? 0.9 : 0.1).stroke(.blue, lineWidth: 6).frame(width: 40, height: 40)
+            Pie(end: end).fill(.purple).frame(width: 40, height: 40)
+            Button("Go") { withAnimation(.easeInOut(duration: 1)) { on.toggle(); end = 330 } }
+            Button("More") { n += 1 }
+            Canvas { context, size in
+                context.opacity = 0.8
+                context.fill(Path(ellipseIn: CGRect(x: 0, y: 0, width: 30, height: 30)), with: .color(.orange))
+                context.draw(Text("Hi"), at: CGPoint(x: 50, y: 15))
+            }.frame(width: 80, height: 30)
+            TimelineView(.animation) { tl in
+                Canvas { context, size in
+                    let a = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
+                    context.translateBy(x: size.width / 2, y: size.height / 2)
+                    context.rotate(by: .degrees(a))
+                    context.fill(Rectangle().path(in: CGRect(x: 0, y: 0, width: 30, height: 4)), with: .color(.red))
+                }.frame(width: 40, height: 40)
+            }
+        }
+    }
+}`, { keepState: false });
+    await wait(300);
+    const canvases = [...host.querySelectorAll("canvas")];
+    const painted = (c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; };
+    const drawn = canvases.map(painted);
+    const t0 = canvases[1]?.toDataURL();
+    const pie = () => [...host.querySelectorAll("svg path")].map((p) => p.getAttribute("d") ?? "").find((d) => d.startsWith("M20 20")); // the Pie, not a status-bar icon
+    const pie0 = pie();
+    tap("Go");
+    await wait(400);
+    const goProps = props();
+    const pieMid = await new Promise((res) => requestAnimationFrame(() => res(pie()))); // after the morph's own frame
+    const hello = host.textContent.includes("Hello");
+    await wait(900);
+    tap("More");
+    await wait(100);
+    const moreProps = props();
+    const t1 = host.querySelectorAll("canvas")[1]?.toDataURL();
+    return { err: r.error?.message, canvases: canvases.length, drawn, ticked: t0 !== t1, goProps, moreProps, hello, pieMoved: pie0 !== pieMid, errs: [...host.querySelectorAll("[data-err]")].map((e) => /** @type {HTMLElement} */ (e).dataset.err) };
+  });
+  expect(out.err).toBeUndefined();
+  expect(out.errs).toEqual([]);
+  expect(out.goProps).toEqual(expect.arrayContaining(["translate", "scale", "backgroundColor"])); // moved, grew, recoloured
+  expect(out.hello).toBe(true);
+  expect(out.pieMoved).toBe(true); // the custom Shape is redrawn part-way
+  expect(out.moreProps).toContain("scale"); // .animation(_, value:) without withAnimation
+  expect(out.canvases).toBe(2);
+  expect(out.drawn.every((n) => n > 50), JSON.stringify(out.drawn)).toBe(true);
+  expect(out.ticked).toBe(true);
+  expect(errors).toEqual([]);
+});

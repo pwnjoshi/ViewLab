@@ -68,6 +68,7 @@ export class SSym {
     /** @type {number | undefined} a CGRect origin (with w and h) */ this.x = undefined;
     /** @type {number | undefined} */ this.y = undefined;
     /** @type {any[][] | undefined} a Path's drawing commands */ this.cmds = undefined;
+    /** @type {any} a Canvas GraphicsContext's 2D context */ this.gx = undefined;
     /** @type {number | undefined} a GeometryProxy's top safe-area inset */ this.top = undefined;
   }
 }

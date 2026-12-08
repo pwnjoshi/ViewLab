@@ -261,3 +261,6 @@
 .ios .sui-gauge-ends { position: absolute; left: 6px; right: 6px; bottom: 2px; display: flex; justify-content: space-between; font-size: 9px; }
 .ios .sui-slider-ends { gap: 8px; align-items: center; color: var(--label-2); }
 .ios .sui-unavailable-desc { color: var(--label-2); }
+/* Canvas: a 2D canvas filling the space it is given */
+.ios .sui-canvas-host { position: relative; min-width: 10px; min-height: 10px; }
+.ios .sui-canvas-host > .sui-canvas { position: absolute; inset: 0; display: block; }
