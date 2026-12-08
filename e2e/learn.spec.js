@@ -226,3 +226,31 @@ test("editor: autocomplete after a dot lists only the members of that value's ty
   const u = await typeAfter("name.hP");
   expect(u[0]).toBe("hasPrefix");
 });
+
+test("editor: rename (F2) changes every use but not strings or comments; go to definition (F12) and go to line (Ctrl+L)", async ({ page }) => {
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  const code = "struct Item { var count = 1 }\n// count is a comment\nvar item = Item()\nitem.count += 1\nprint(\"count: \\(item.count)\")";
+  await ta.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); el.setSelectionRange(v.indexOf("count +="), v.indexOf("count +=")); }, code);
+  await ta.focus();
+  await ta.press("F2");
+  const box = page.locator(".ce-inline-in");
+  await expect(box).toBeFocused();
+  await expect(page.locator(".ce-inline-note")).toContainText("3 places");
+  await box.fill("total");
+  await box.press("Enter");
+  await expect(ta).toHaveValue("struct Item { var total = 1 }\n// count is a comment\nvar item = Item()\nitem.total += 1\nprint(\"count: \\(item.total)\")");
+  await ta.press("Control+z");
+  await expect(ta).toHaveValue(code);
+  // go to definition: from the use on line 4 to "var count" on line 1
+  await ta.evaluate((el, v) => { el.setSelectionRange(v.indexOf("count +=") + 1, v.indexOf("count +=") + 1); }, code);
+  await ta.focus();
+  await ta.press("F12");
+  expect(await ta.evaluate((el) => [el.selectionStart, el.selectionEnd])).toEqual([code.indexOf("count"), code.indexOf("count") + 5]);
+  // go to line 3, column 5
+  await ta.press("Control+l");
+  await page.locator(".ce-gotoline input").fill("3:5");
+  await page.locator(".ce-gotoline input").press("Enter");
+  expect(await ta.evaluate((el) => el.selectionStart)).toBe(code.indexOf("var item") + 4);
+});

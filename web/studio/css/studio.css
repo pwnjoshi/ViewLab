@@ -846,6 +846,14 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .ce-hl .br.br-on { background: color-mix(in srgb, #ffd60a 32%, transparent); outline: 1px solid color-mix(in srgb, #ffd60a 75%, transparent); }
 
 /* Other uses of the identifier at the caret (Xcode-style). */
+/* Rename (F2) and Go to Line (Ctrl/⌘L) boxes, and short notes like "No declaration" */
+.ce-inline { position: absolute; z-index: 26; display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 5px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); font-size: 12px; }
+.ce-inline-in { width: 200px; max-width: 50vw; height: 28px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 7px; background: var(--bg); color: var(--text); font: 12.5px var(--mono); outline: none; }
+.ce-inline-note { color: var(--text-2); white-space: nowrap; }
+.ce-gotoline { top: 8px; left: 50%; transform: translateX(-50%); }
+.ce-flash { position: absolute; z-index: 26; padding: 6px 10px; border-radius: 8px; font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); pointer-events: none; animation: ce-flash 1.8s ease forwards; }
+@keyframes ce-flash { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ce-flash { animation: none; } }
 /* Find and Replace bar (Ctrl/⌘F, Ctrl+H) */
 .ce-find { position: absolute; top: 8px; right: 18px; max-width: calc(100% - 24px); z-index: 25; display: grid; gap: 6px; padding: 6px; border-radius: 12px; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22); font-size: 12.5px; }
 .ce-find-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

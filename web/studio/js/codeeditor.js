@@ -31,12 +31,19 @@ export class CodeEditor {
     this.popup = null;
     /** @type {Map<string, number>} completions picked in this session, ranked higher next time */
     this.recent = new Map();
+    /** @type {HTMLElement | null} the rename or go-to-line box */
+    this.inline = null;
+    /** @type {[number, number][] | null} uses tinted while renaming */
+    this.renaming = null;
     /** @type {any} */ (this.el).__editor = this; // tests and tools reach the editor from its element
 
     this.ta.value = opts.value ?? "";
     this.ta.addEventListener("input", (e) => this.#onInput(e));
     this.ta.addEventListener("keydown", (e) => this.#onKey(e));
-    this.ta.addEventListener("click", () => { this.closeCompletions(); this.mark = null; this.#cursorMoved(); });
+    this.ta.addEventListener("click", (e) => {
+      this.closeCompletions(); this.mark = null; this.#cursorMoved();
+      if (e.ctrlKey || e.metaKey) this.goToDefinition(); // Ctrl/⌘+click jumps to the declaration
+    });
     this.ta.addEventListener("keyup", (e) => { if (/^(Arrow|Home|End|Page)/.test(e.key)) this.#cursorMoved(); });
     this.ta.addEventListener("select", () => this.#cursorMoved());
     this.ta.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== this.ta) this.closeCompletions(); this.render(); }, 150));
@@ -257,6 +264,10 @@ export class CodeEditor {
         }
       }
     }
+    for (const [s, e] of this.renaming ?? []) {
+      const { line, col } = this.#posOf(s);
+      deco.append(h("div", { class: "ce-findhit cur", style: { top: (line - 1) * this.lh + "px", left: 8 + (col - 1) * this.cw + "px", width: (e - s) * this.cw + "px", height: this.lh + "px" } }));
+    }
     if (this.find?.hits?.length) {
       const hits = this.find.hits;
       for (let i = 0; i < hits.length && i < 2000; i++) {
@@ -418,6 +429,121 @@ export class CodeEditor {
     else this.closeCompletions();
   }
 
+  // ---------- Rename, Go to Definition, Go to Line ----------
+  /** The identifier at (or touching) the caret: { word, start, end } or null. */
+  wordAtCaret() {
+    const v = this.ta.value, a = this.ta.selectionStart;
+    const l = v.slice(0, a).match(/[A-Za-z_]\w*$/)?.[0] ?? "", r = v.slice(a).match(/^\w*/)?.[0] ?? "";
+    const word = l + r;
+    return /^[A-Za-z_]\w*$/.test(word) ? { word, start: a - l.length, end: a - l.length + word.length } : null;
+  }
+  /** Offsets of every use of `name` as code: not in comments or plain string text, but inside "\(…)". */
+  symbolRanges(name, text = this.ta.value) {
+    const out = [], re = new RegExp(String.raw`\b${name}\b`, "g");
+    for (const m of text.matchAll(SWIFT_TOKENS)) {
+      if (m[1] || m[3]) continue; // comment, placeholder
+      if (m[2]) { // a string: only the code inside \( … )
+        const s = m[2];
+        for (const seg of s.matchAll(/\\\(((?:[^()]|\([^()]*\))*)\)/g)) for (const w of seg[1].matchAll(re)) out.push(m.index + seg.index + 2 + w.index);
+        continue;
+      }
+      if (m[6] && m[6].slice(1) === name) { out.push(m.index + 1); continue; } // .name (member access)
+      if (m[7] === name) out.push(m.index);
+    }
+    return out;
+  }
+  /** Where `name` is declared: var/let/func/struct/class/enum/protocol/case/typealias, or a parameter. */
+  definitionOf(name) {
+    const v = this.ta.value;
+    const decl = new RegExp(String.raw`\b(?:var|let|func|struct|class|enum|protocol|actor|typealias|case|associatedtype)\s+(?:[A-Za-z_]\w*\s*,\s*)*(${name})\b`, "g");
+    const uses = new Set(this.symbolRanges(name));
+    for (const m of v.matchAll(decl)) { const at = m.index + m[0].length - name.length; if (uses.has(at)) return at; }
+    // a closure or function parameter: { name in, (name: Type), for name in
+    const param = new RegExp(String.raw`(?:\{\s*\(?|,\s*|\(\s*(?:\w+\s+)?|\bfor\s+)(${name})\b(?=\s*(?:[:,)]|in\b))`, "g");
+    for (const m of v.matchAll(param)) { const at = m.index + m[0].length - name.length; if (uses.has(at)) return at; }
+    return -1;
+  }
+  goToDefinition() {
+    const w = this.wordAtCaret();
+    if (!w) return false;
+    const at = this.definitionOf(w.word);
+    if (at < 0) { this.#flash(`No declaration of ‘${w.word}’ in this file`); return false; }
+    this.ta.setSelectionRange(at, at + w.word.length);
+    this.focus(); this.render(); this.#ensureCaretVisible();
+    this.opts.onCursor?.(this.cursor().line, this.cursor().col);
+    return true;
+  }
+  /** F2: an inline box over the name; Enter renames every use in this file in one undo step. */
+  startRename() {
+    const w = this.wordAtCaret();
+    if (!w || KW.has(w.word)) { this.#flash("Put the cursor on a name to rename it"); return; }
+    const uses = this.symbolRanges(w.word);
+    if (!uses.length) return;
+    this.closeInline();
+    const input = h("input", { class: "ce-inline-in", value: w.word, "aria-label": `Rename ${w.word}`, spellcheck: "false" });
+    const note = h("span", { class: "ce-inline-note", text: `${uses.length} ${uses.length === 1 ? "place" : "places"} · Enter to rename` });
+    const box = h("div", { class: "ce-inline glass" }, input, note);
+    const { line, col } = this.#posOf(w.start);
+    box.style.top = line * this.lh + 2 + "px";
+    box.style.left = Math.max(0, 8 + (col - 1) * this.cw - 6) + "px";
+    this.content.append(box);
+    this.inline = box;
+    // tint every use while the box is open
+    this.renaming = uses.map((s) => [s, s + w.word.length]);
+    this.render();
+    input.focus(); input.select();
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); this.closeInline(); this.focus(); }
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const to = input.value.trim();
+      if (!/^[A-Za-z_]\w*$/.test(to) || KW.has(to)) { note.textContent = "Use a valid Swift name (letters, digits, _)"; return; }
+      if (to === w.word) { this.closeInline(); this.focus(); return; }
+      if (this.symbolRanges(to).length) { note.textContent = `‘${to}’ is already used in this file`; return; }
+      const text = this.ta.value, ranges = this.symbolRanges(w.word);
+      let out = "", last = 0;
+      for (const s of ranges) { out += text.slice(last, s) + to; last = s + w.word.length; }
+      out += text.slice(last);
+      const caret = w.start + ranges.filter((s) => s < w.start).length * (to.length - w.word.length);
+      this.closeInline();
+      this.#replace(0, text.length, out, caret, caret + to.length);
+      this.render();
+    });
+    input.addEventListener("blur", () => setTimeout(() => { if (this.inline === box && document.activeElement !== input) { this.closeInline(); } }, 120));
+  }
+  /** Ctrl/⌘L: jump to a line (and optionally :column). */
+  openGoToLine() {
+    this.closeInline();
+    const total = this.ta.value.split("\n").length;
+    const input = h("input", { class: "ce-inline-in", placeholder: `Line (1–${total})`, inputmode: "numeric", "aria-label": "Go to line" });
+    const box = h("div", { class: "ce-inline ce-gotoline glass" }, input, h("span", { class: "ce-inline-note", text: "Enter to go · line:column works too" }));
+    this.el.append(box);
+    this.inline = box;
+    input.focus();
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); this.closeInline(); this.focus(); }
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const m = input.value.trim().match(/^(\d+)(?:[:,](\d+))?$/);
+      if (!m) return;
+      this.closeInline();
+      this.goTo(Math.min(total, Math.max(1, Number(m[1]))), Number(m[2] ?? 1));
+    });
+    input.addEventListener("blur", () => setTimeout(() => { if (this.inline === box && document.activeElement !== input) this.closeInline(); }, 120));
+  }
+  closeInline() { this.inline?.remove(); this.inline = null; if (this.renaming) { this.renaming = null; this.render(); } }
+  #posOf(offset) {
+    const before = this.ta.value.slice(0, offset);
+    return { line: before.split("\n").length, col: before.length - before.lastIndexOf("\n") };
+  }
+  /** A short message under the caret line that fades by itself. */
+  #flash(text) {
+    const { line } = this.cursor();
+    const n = h("div", { class: "ce-flash glass", role: "status", text, style: { top: line * this.lh + 2 + "px", left: "40px" } });
+    this.content.append(n);
+    setTimeout(() => n.remove(), 1800);
+  }
+
   // ---------- Find and Replace ----------
   /** Opens the find bar (with the replace row when replace is true), seeded with the selected word. */
   openFind(replace) {
@@ -540,6 +666,9 @@ export class CodeEditor {
     if ((e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "h") || (e.metaKey && e.altKey && e.code === "KeyF")) { e.preventDefault(); this.openFind(true); return; }
     if (this.find && (e.key === "F3" || (mod && e.key.toLowerCase() === "g"))) { e.preventDefault(); this.findStep(e.shiftKey ? -1 : 1); return; }
     if (this.find && e.key === "Escape" && !this.popup) { e.preventDefault(); this.closeFind(); return; }
+    if (e.key === "F2") { e.preventDefault(); this.startRename(); return; }
+    if (e.key === "F12" || (mod && e.altKey && e.key.toLowerCase() === "j")) { e.preventDefault(); this.goToDefinition(); return; }
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "l") { e.preventDefault(); this.openGoToLine(); return; }
     if (mod && (e.key === " " || e.code === "Space")) { e.preventDefault(); this.openCompletions(true); return; }
     if (mod && e.key === "/") { e.preventDefault(); this.toggleComment(); return; }
     if (mod && e.key === "]") { e.preventDefault(); this.indent(); return; }
