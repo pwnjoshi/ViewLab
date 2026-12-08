@@ -83,6 +83,26 @@ function px2(v) {
   const [x = 0, y = 0] = String(v ?? "").trim().split(/\s+/).map((n) => parseFloat(n) || 0);
   return [x, y];
 }
+/**
+ * Whether an animation carried over from the last redraw still ends where the element now rests. One that
+ * was heading somewhere the state no longer wants (tapped again before its first frame) must not come back:
+ * it would carry the view to the old place and snap it home at the end.
+ * @param {HTMLElement} el  with its carried animations cancelled, so its style is the resting one
+ * @param {Keyframe[]} kf
+ */
+function endsAtRest(el, kf) {
+  const end = /** @type {any} */ (kf.at(-1) ?? {});
+  const cs = /** @type {any} */ (getComputedStyle(el));
+  for (const p of Object.keys(end)) {
+    if (["offset", "easing", "composite", "computedOffset", "translate", "scale"].includes(p)) continue; // FLIP moves always end at rest
+    const want = String(end[p]), now = String(cs[p] ?? "");
+    if (p === "transform") {
+      try { const a = new DOMMatrixReadOnly(want === "none" ? undefined : want).toFloat64Array(), b = new DOMMatrixReadOnly(now === "none" ? undefined : now).toFloat64Array(); if (a.some((v, i) => Math.abs(v - b[i]) > 0.01)) return false; } catch { return false; }
+    } else if (want.replace(/\s+/g, "") !== now.replace(/\s+/g, "")) return false;
+  }
+  return true;
+}
+
 /** The translation part of a CSS transform ("translate(4px, 0)", "matrix(…)"), or [0, 0]. */
 function shiftOf(v) {
   if (!v || v === "none") return [0, 0];
@@ -181,7 +201,7 @@ export function animate(old, root, scope, timing, done, loops, redrawShape) {
       .map((a) => ({ a, kf: /** @type {KeyframeEffect} */ (a.effect).getKeyframes(), timing: a.effect?.getTiming(), at: a.currentTime }));
     for (const c of carried) c.a.cancel();
     /** @param {object} [skip] properties the new animation now drives */
-    const restore = (skip = {}) => { for (const c of carried) { if (c.kf.some((k) => Object.keys(k).some((p) => p in skip))) continue; const n = el.animate(/** @type {Keyframe[]} */ (c.kf), /** @type {any} */ (c.timing)); if (c.at !== null) n.currentTime = c.at; } };
+    const restore = (skip = {}) => { for (const c of carried) { if (c.kf.some((k) => Object.keys(k).some((p) => p in skip)) || !endsAtRest(el, c.kf)) continue; const n = el.animate(/** @type {Keyframe[]} */ (c.kf), /** @type {any} */ (c.timing)); if (c.at !== null) n.currentTime = c.at; } };
     const r = el.getBoundingClientRect();
     const parent = /** @type {HTMLElement | null} */ (el.parentElement?.closest("[data-p]") ?? null);
     const pr = parent && root.contains(parent) ? parent.getBoundingClientRect() : base;

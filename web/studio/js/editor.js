@@ -349,6 +349,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     stopLiveApp();
     host.replaceChildren();
     liveHost = host;
+    let lastUnsupported = "";
     liveApp = new LiveSwiftUI(host, {
       maxScale: 1,
       images: (n) => P().images?.[n] ?? null,
@@ -357,6 +358,10 @@ export function openEditor(app, project, { autorun = false } = {}) {
         if (!code) return;
         code.status(s.ok ? "app" : "apperr");
         if (!s.ok) logLine("error", `Run: ${s.error.line ? `line ${s.error.line}: ` : ""}${s.error.message}`);
+        // said once per new set, not on every redraw
+        const miss = s.ok ? (s.unsupported ?? []).join(", ") : "";
+        if (miss && miss !== lastUnsupported) logLine("info", `Not in the live preview yet (shown without them): ${miss}`);
+        lastUnsupported = miss;
       },
       onLog: (t) => { for (const line of t.split("\n")) if (line) logLine("print", line); if (code && st.consoleTab === "console") drawIssues(code.diags); },
     });

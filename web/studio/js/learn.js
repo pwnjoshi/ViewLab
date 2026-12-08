@@ -351,7 +351,8 @@ function appPreview(b, options = {}) {
     maxScale: 0.6,
     onStatus: (s) => {
       status.className = `lr-pv-status ${s.ok ? "ok" : "err"}`;
-      status.textContent = s.ok ? "Live: tap, type and edit the code" : `${s.error.line ? `Line ${s.error.line}: ` : ""}${s.error.message}`;
+      const miss = s.ok ? (s.unsupported ?? []).join(", ") : "";
+      status.textContent = !s.ok ? `${s.error.line ? `Line ${s.error.line}: ` : ""}${s.error.message}` : miss ? `Live, without ${miss} (not in the preview yet)` : "Live: tap, type and edit the code";
     },
     onLog: (t) => { logText = (logText + t).split("\n").slice(-40).join("\n"); log.textContent = logText; log.hidden = !logText.trim(); },
   });

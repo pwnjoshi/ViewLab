@@ -790,20 +790,64 @@ struct ContentView: View {
     const rest = x(), scale = circle().getBoundingClientRect().width / 30;
     const xs = [], ts = []; go(); const t0 = performance.now(); let tap = -1;
     while (performance.now() - t0 < 1400) {
-      await new Promise((res) => requestAnimationFrame(res));
+      // the frame time is the clock the animations follow; performance.now() after a slow redraw is not
+      const frame = await new Promise((res) => requestAnimationFrame(res));
       if (tap < 0 && performance.now() - t0 > 160) { tap = xs.length; go(); }
-      xs.push(x()); ts.push(performance.now());
+      xs.push(x()); ts.push(frame);
     }
-    return { err: r.error?.message, rest, scale, xs, ts, tap };
+    // again, but read the new animation itself right after the second tap (frame timing under load cannot hide it):
+    // paused at 0ms and 40ms it must still be heading right, as the first move was
+    await new Promise((res) => setTimeout(res, 300));
+    // the second tap comes once the view is visibly on its way (a tap before its first frame rightly leaves it at rest)
+    go();
+    for (let i = 0; i < 200 && x() - rest < 40 * scale; i++) await new Promise((res) => requestAnimationFrame(res));
+    go();
+    const anims = host.getAnimations({ subtree: true });
+    anims.forEach((a) => { a.pause(); a.currentTime = 0; });
+    const p0 = x();
+    anims.forEach((a) => { a.currentTime = 40; });
+    const p40 = x();
+    anims.forEach((a) => a.play());
+    return { err: r.error?.message, rest, scale, xs, ts, tap, p0, p40 };
   });
   expect(out.err).toBeUndefined();
   const { xs, ts, tap, rest, scale } = out;
   const before = xs.slice(0, tap);
   expect(Math.max(...before) - rest).toBeLessThan(200 * scale); // the first move never goes past the target (it used to travel twice the offset)
-  expect(xs[tap + 1]).toBeGreaterThan(xs[tap - 1]); // still heading right just after the second tap: the speed was kept
+  expect(out.p40).toBeGreaterThan(out.p0 + 0.5); // still heading right just after the second tap: the speed was kept
   // no jump anywhere: the fastest this spring moves is under 1.2pt/ms; a jump (the old snap back) is ten times that
   const speeds = xs.slice(1).map((v, i) => Math.abs(v - xs[i]) / scale / Math.max(1, ts[i + 1] - ts[i]));
   expect(Math.max(...speeds), JSON.stringify(speeds.map((v) => +v.toFixed(2)))).toBeLessThan(2);
   expect(Math.abs(xs.at(-1) - rest)).toBeLessThan(2); // settles back where it started
+  expect(errors).toEqual([]);
+});
+
+test("live app: views and modifiers the preview cannot show are reported, known no-op modifiers are not", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); document.body.append(host);
+    let status = /** @type {any} */ (null);
+    const live = new LiveSwiftUI(host, { maxScale: 1, onStatus: (s) => { status = s; } });
+    live.load(`import SwiftUI
+struct ContentView: View {
+    @State private var name = ""
+    var body: some View {
+        VStack {
+            TextField("Name", text: $name).keyboardType(.default).textContentType(.name)
+            Text("Hi").clipped()
+            FancyNewView { Text("Inside") }
+        }
+    }
+}`, { keepState: false });
+    await new Promise((r) => setTimeout(r, 200));
+    return { unsupported: status?.unsupported ?? null, inside: host.textContent.includes("Inside") };
+  });
+  expect(out.unsupported).toEqual(expect.arrayContaining([".clipped", "FancyNewView"]));
+  expect(out.unsupported).not.toContain(".keyboardType");
+  expect(out.unsupported).not.toContain(".textContentType");
+  expect(out.inside).toBe(true); // an unknown container still shows what it holds
   expect(errors).toEqual([]);
 });

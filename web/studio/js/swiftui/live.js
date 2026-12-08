@@ -14,6 +14,7 @@ import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL
 import { h, icon } from "../icons.js";
 import { Preview } from "../render.js";
 import { makeProject } from "../model.js";
+import { KNOWN_MODS } from "./known-mods.js";
 import { snapshot as animSnapshot, animate, resumeLoops, timingOf, DEFAULT_TIMING } from "./animate.js";
 
 // capitalized SwiftUI names that are values, not views
@@ -109,6 +110,7 @@ export class LiveSwiftUI {
     this.timelineMs = null;
     /** @type {any} */
     this.timelineTimer = null;
+    /** @type {Set<string>} */ this.unsupported = new Set();
     this.api = null;
     this.root = null;
     this.mount();
@@ -360,6 +362,7 @@ export class LiveSwiftUI {
     let taskError = null; // an error in onAppear / task / onChange stops the app, as on a phone
     let old = null, animNow = null;
     this.timelineMs = null;
+    /** @type {Set<string>} */ this.unsupported = new Set(); // views and modifiers this preview cannot show yet
     for (let pass = 0; pass < 6; pass++) {
       this.tagN = new Map();
       this.canvasDraws = [];
@@ -395,7 +398,7 @@ export class LiveSwiftUI {
     this.scheduleTimeline();
     this.flushLog();
     if (this.error) { this.onStatus({ ok: false, error: this.error }); return { ok: false, error: this.error }; }
-    this.onStatus({ ok: true });
+    this.onStatus({ ok: true, unsupported: [...this.unsupported] });
     return { ok: true };
   }
 
@@ -828,13 +831,15 @@ export class LiveSwiftUI {
         return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"), [tl])), ctx, "z");
       }
       case "SpriteView": case "VideoPlayer":
+        this.unsupported.add(v.kind);
         return h("div", { class: "sui-placeholder" }, h("span", { text: `${v.kind} is drawn on a real iPhone only` }));
       case "WindowGroup": case "Window": case "Scene":
         return this.stackOf(this.flat(this.builder(closure(null))), ctx, "z");
       case "ToolbarItem": case "ToolbarItemGroup": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "h");
       case "Tab": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v");
       default: {
-        // an unknown view: draw what it contains, so the screen still shows
+        // an unknown view: draw what it contains, so the screen still shows, and say it is not supported yet
+        this.unsupported.add(v.kind);
         const c = closure(null) ?? closure("content");
         if (c) return this.stackOf(this.flat(this.builder(c)), ctx, "v");
         return h("span", { class: "sui-unknown", text: v.kind });
@@ -1918,7 +1923,7 @@ export class LiveSwiftUI {
         case "transition": cur.dataset.tr = transitionSpec(a0); break;
         case "matchedGeometryEffect": cur.dataset.mg = `${this.api.describe(named("id") ?? a0)}@${this.api.describe(named("in") ?? "")}`; break;
         case "contentTransition": break;
-        default: break; // keyboardType… have no effect in the preview
+        default: if (!KNOWN_MODS.has(m.name)) this.unsupported.add(`.${m.name}`); break; // keyboardType… are known and have no effect
       }
     }
     // animation marks set on an inner wrapper belong to the whole modified view

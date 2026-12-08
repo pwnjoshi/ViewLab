@@ -7,12 +7,13 @@
   "scripts": {
     "dev": "node web/serve.mjs 8082",
     "typecheck": "node scripts/typecheck.mjs",
-    "test": "node scripts/test-playground.mjs && node scripts/test-learn.mjs && node scripts/test-studio.mjs",
+    "test": "node scripts/known-modifiers.mjs --check && node scripts/test-playground.mjs && node scripts/test-learn.mjs && node scripts/test-studio.mjs",
     "test:e2e": "playwright test",
     "build": "vite build",
     "package": "node scripts/package.mjs --vite",
     "package:plain": "node scripts/package.mjs",
-    "check": "npm run typecheck && npm test && npm run test:e2e"
+    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "compat": "node scripts/compat.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

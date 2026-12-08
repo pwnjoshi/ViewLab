@@ -1,0 +1,650 @@
+{
+  "date": "2026-12-08",
+  "passed": 62,
+  "total": 69,
+  "results": [
+    {
+      "id": "text-basic",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Text and string interpolation",
+      "pass": true
+    },
+    {
+      "id": "text-format",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Number formatting with specifier",
+      "pass": true
+    },
+    {
+      "id": "text-case",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": ".textCase(.uppercase)",
+      "pass": true
+    },
+    {
+      "id": "text-fonts",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Dynamic Type styles: .largeTitle is about twice .body",
+      "pass": true
+    },
+    {
+      "id": "text-concat",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Text + Text",
+      "pass": true
+    },
+    {
+      "id": "text-markdown",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Markdown in a string literal",
+      "pass": true
+    },
+    {
+      "id": "text-verbatim",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Text(verbatim:) keeps the asterisks",
+      "pass": true
+    },
+    {
+      "id": "label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Text",
+      "title": "Label shows its title",
+      "pass": true
+    },
+    {
+      "id": "vstack-order",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "VStack puts views top to bottom",
+      "pass": true
+    },
+    {
+      "id": "hstack-row",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "HStack puts views left to right",
+      "pass": true
+    },
+    {
+      "id": "stack-spacing",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "VStack(spacing: 30) leaves exactly 30 points",
+      "pass": true
+    },
+    {
+      "id": "hstack-spacing",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "HStack(spacing: 12)",
+      "pass": true
+    },
+    {
+      "id": "frame-exact",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": ".frame(width:height:) sets the size",
+      "pass": true
+    },
+    {
+      "id": "padding-exact",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": ".padding(10) adds 10 points on each side",
+      "pass": true
+    },
+    {
+      "id": "spacer-push",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "Spacer pushes views to the edges",
+      "pass": true
+    },
+    {
+      "id": "zstack-layers",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "ZStack layers views on top of each other",
+      "pass": true
+    },
+    {
+      "id": "geometry",
+      "error": null,
+      "failures": [
+        "does not show \"120x80\""
+      ],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "GeometryReader reports the size it is given",
+      "pass": false
+    },
+    {
+      "id": "lazy-grid",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "LazyVGrid with three columns",
+      "pass": true
+    },
+    {
+      "id": "grid",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "Grid rows and columns line up",
+      "pass": true
+    },
+    {
+      "id": "scroll-h",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "Horizontal ScrollView keeps one row",
+      "pass": true
+    },
+    {
+      "id": "view-that-fits",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Layout",
+      "title": "ViewThatFits picks the one that fits",
+      "pass": true
+    },
+    {
+      "id": "position",
+      "error": null,
+      "failures": [
+        "~Color#1 centre is at 100,100, expected 50,50"
+      ],
+      "unsupported": [
+        ".position"
+      ],
+      "area": "Layout",
+      "title": ".position places a view's centre",
+      "pass": false
+    },
+    {
+      "id": "clipped",
+      "error": null,
+      "failures": [
+        "preview reports unsupported: .clipped"
+      ],
+      "unsupported": [
+        ".clipped"
+      ],
+      "area": "Layout",
+      "title": ".clipped() cuts off what spills over",
+      "pass": false
+    },
+    {
+      "id": "list-foreach",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "List with ForEach shows every row in order",
+      "pass": true
+    },
+    {
+      "id": "list-sections",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "Sections with headers",
+      "pass": true
+    },
+    {
+      "id": "list-identifiable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "Identifiable model in a List",
+      "pass": true
+    },
+    {
+      "id": "list-delete",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "onDelete is accepted",
+      "pass": true
+    },
+    {
+      "id": "list-swipe",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": "swipeActions on a row",
+      "pass": true
+    },
+    {
+      "id": "list-search",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Lists",
+      "title": ".searchable shows a search field that filters",
+      "pass": true
+    },
+    {
+      "id": "list-refresh",
+      "error": null,
+      "failures": [
+        "preview reports unsupported: .refreshable"
+      ],
+      "unsupported": [
+        ".refreshable"
+      ],
+      "area": "Lists",
+      "title": ".refreshable is accepted",
+      "pass": false
+    },
+    {
+      "id": "nav-title",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "navigationTitle shows in the bar",
+      "pass": true
+    },
+    {
+      "id": "nav-link",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "NavigationLink pushes its destination",
+      "pass": true
+    },
+    {
+      "id": "nav-path",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "NavigationStack(path:) with navigationDestination(for:)",
+      "pass": true
+    },
+    {
+      "id": "tabview",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "TabView shows its tab labels",
+      "pass": true
+    },
+    {
+      "id": "sheet",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "sheet(isPresented:) presents its content",
+      "pass": true
+    },
+    {
+      "id": "alert",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "alert shows its title and message",
+      "pass": true
+    },
+    {
+      "id": "confirmation",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Navigation",
+      "title": "confirmationDialog shows its buttons",
+      "pass": true
+    },
+    {
+      "id": "detents",
+      "error": null,
+      "failures": [
+        "preview reports unsupported: .presentationDetents"
+      ],
+      "unsupported": [
+        ".presentationDetents"
+      ],
+      "area": "Navigation",
+      "title": "presentationDetents on a sheet",
+      "pass": false
+    },
+    {
+      "id": "button-tap",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Button action changes @State",
+      "pass": true
+    },
+    {
+      "id": "toggle",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Toggle flips a Bool",
+      "pass": true
+    },
+    {
+      "id": "textfield",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "TextField writes to its binding",
+      "pass": true
+    },
+    {
+      "id": "stepper",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Stepper shows its label",
+      "pass": true
+    },
+    {
+      "id": "picker",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Segmented Picker shows every option",
+      "pass": true
+    },
+    {
+      "id": "slider",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Slider with a value label",
+      "pass": true
+    },
+    {
+      "id": "progress",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "ProgressView with a label",
+      "pass": true
+    },
+    {
+      "id": "datepicker",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "DatePicker shows its label",
+      "pass": true
+    },
+    {
+      "id": "menu",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "Menu shows its label",
+      "pass": true
+    },
+    {
+      "id": "disclosure",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Controls",
+      "title": "DisclosureGroup opens on tap",
+      "pass": true
+    },
+    {
+      "id": "binding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Binding lets a child change the parent's state",
+      "pass": true
+    },
+    {
+      "id": "observable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Observable model",
+      "pass": true
+    },
+    {
+      "id": "observable-object",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "ObservableObject with @Published and @StateObject",
+      "pass": true
+    },
+    {
+      "id": "environment-object",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@Environment with an @Observable model",
+      "pass": true
+    },
+    {
+      "id": "appstorage",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "@AppStorage gives a default value",
+      "pass": true
+    },
+    {
+      "id": "onchange",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": "onChange runs when a value changes",
+      "pass": true
+    },
+    {
+      "id": "task",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Data flow",
+      "title": ".task with async/await",
+      "pass": true
+    },
+    {
+      "id": "shape-frame",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": "Rectangle fills its frame",
+      "pass": true
+    },
+    {
+      "id": "overlay",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": "overlay draws on top, background behind",
+      "pass": true
+    },
+    {
+      "id": "custom-shape",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": "A custom Shape draws its path",
+      "pass": true
+    },
+    {
+      "id": "gesture",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": "onTapGesture runs on tap",
+      "pass": true
+    },
+    {
+      "id": "drag-gesture",
+      "error": "line 5: Cannot find 'DragGesture' in scope",
+      "failures": [
+        "the program did not run"
+      ],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": ".gesture(DragGesture()) is accepted",
+      "pass": false
+    },
+    {
+      "id": "chart",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Shapes & style",
+      "title": "Swift Charts BarMark",
+      "pass": true
+    },
+    {
+      "id": "swift-enum",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "enum with associated values and switch",
+      "pass": true
+    },
+    {
+      "id": "swift-protocol",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "protocol with a default implementation",
+      "pass": true
+    },
+    {
+      "id": "swift-generics",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "generic function",
+      "pass": true
+    },
+    {
+      "id": "swift-closures",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "map, filter and reduce",
+      "pass": true
+    },
+    {
+      "id": "swift-codable",
+      "error": "line 6: '#' directives aren't supported in the Playground",
+      "failures": [
+        "the program did not run"
+      ],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "Codable decodes JSON",
+      "pass": false
+    },
+    {
+      "id": "swift-extension",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "extension on a standard type",
+      "pass": true
+    },
+    {
+      "id": "swift-optional",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "optional binding with if let and guard",
+      "pass": true
+    },
+    {
+      "id": "swift-struct-mutating",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "area": "Swift language",
+      "title": "mutating method on a struct",
+      "pass": true
+    }
+  ]
+}
