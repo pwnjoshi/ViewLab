@@ -1,6 +1,6 @@
 {
   "date": "2026-12-08",
-  "passed": 107,
+  "passed": 110,
   "total": 110,
   "results": [
     {
@@ -690,24 +690,20 @@
     {
       "id": "aspect-ratio",
       "error": null,
-      "failures": [
-        "~Color is 786.0 tall, expected 50"
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Layout",
       "title": "aspectRatio(2, contentMode: .fit) in a 100-wide frame",
-      "pass": false
+      "pass": true
     },
     {
       "id": "geometry-in-hstack",
       "error": null,
-      "failures": [
-        "does not show \"w 200\""
-      ],
+      "failures": [],
       "unsupported": [],
       "area": "Layout",
       "title": "GeometryReader shares an HStack with a fixed view",
-      "pass": false
+      "pass": true
     },
     {
       "id": "adaptive-grid",
@@ -981,14 +977,12 @@
     },
     {
       "id": "swift-async-let",
-      "error": "line 5: Consecutive statements on a line must be separated by ';'",
-      "failures": [
-        "the program did not run"
-      ],
+      "error": null,
+      "failures": [],
       "unsupported": [],
       "area": "Swift language",
       "title": "async let runs two calls together",
-      "pass": false
+      "pass": true
     },
     {
       "id": "swift-string-ops",

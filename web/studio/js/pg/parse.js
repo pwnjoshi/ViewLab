@@ -309,6 +309,8 @@ class Parser {
         mods.add("@" + a);
         continue;
       }
+      // async let a = f(): the Playground runs the call at once, so it is an ordinary let (await on it is a no-op)
+      if (this.tok.t === "id" && this.tok.v === "async" && this.peek().v === "let") { this.next(); mods.add("async"); continue; }
       if (this.tok.t === "id" && MODIFIERS.has(this.tok.v) && (this.peek().t === "id" || this.peek().v === "(")) {
         const m = this.next().v;
         if (this.is("(")) { // private(set)

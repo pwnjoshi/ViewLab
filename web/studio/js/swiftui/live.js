@@ -95,7 +95,8 @@ export class LiveSwiftUI {
     this.onStatus = onStatus;
     this.onLog = onLog;
     this.pv = new Preview(host, makeProject({ name: "Live", template: "blank" }), { mode: "interact", maxScale });
-    this.store = new Map();        // @State storage: "path#name" → { v }
+    this.store = new Map();
+    /** @type {Map<string, { w: number, h: number }>} */ this.geoMeasured = new Map(); // GeometryReader sizes from the last layout        // @State storage: "path#name" → { v }
     this.nav = new Map();          // NavigationStack path → pushed entries
     this.sel = new Map();          // TabView / DisclosureGroup / Picker sheet state by path
     this.appeared = new Map();     // path → onDisappear action, for views that appeared last render
@@ -399,6 +400,7 @@ export class LiveSwiftUI {
     let old = null, animNow = null;
     this.timelineMs = null;
     /** @type {Set<string>} */ this.unsupported = new Set(); // views and modifiers this preview cannot show yet
+    let geoPass = false;
     for (let pass = 0; pass < 6; pass++) {
       this.tagN = new Map();
       this.canvasDraws = [];
@@ -412,7 +414,7 @@ export class LiveSwiftUI {
       try { el = this.screenRoot(this.rootValue, ctx); overlays = this.drawPresentations(); }
       catch (e) { if (e?.swift) { this.showError(e.swift); return { ok: false, error: e.swift }; } throw e; }
       // an animated change: measure the old screen before it is replaced
-      if (this.appEl.querySelector("[data-p]") && (this.pendingAnim || this.loops.size || this.appEl.querySelector("[data-anim]"))) {
+      if (!geoPass && this.appEl.querySelector("[data-p]") && (this.pendingAnim || this.loops.size || this.appEl.querySelector("[data-anim]"))) {
         old = animSnapshot(this.appEl);
         if (this.pendingAnim) { animNow = this.pendingAnim; this.pendingAnim = null; }
       }
@@ -420,6 +422,14 @@ export class LiveSwiftUI {
       this.appEl.replaceChildren(el, ...overlays);
       carry();
       for (const d of this.canvasDraws) d(); // Canvas content is there in the same frame: no blank flash while a TimelineView ticks
+      // a GeometryReader reports the space layout gave it: measure, and draw again if that differs from what it reported
+      geoPass = false;
+      for (const g of /** @type {NodeListOf<HTMLElement>} */ (this.appEl.querySelectorAll("[data-geo]"))) {
+        const w = g.offsetWidth, hh = g.offsetHeight, given = /** @type {any} */ (g).__given;
+        if (!w && !hh) continue;
+        if (!given || Math.abs(given.w - w) > 0.5 || Math.abs(given.h - hh) > 0.5) { this.geoMeasured.set(g.dataset.geo ?? "", { w, h: hh }); geoPass = true; }
+      }
+      if (geoPass && pass < 3) continue; // onAppear and friends queue again in the next pass
       // views that left the screen
       for (const [path, f] of this.appeared) if (!this.appearNow.has(path) && f) this.exec(f);
       this.appeared = this.appearNow;
@@ -837,8 +847,12 @@ export class LiveSwiftUI {
           if (fh !== null) geo.h = fh;
           break;
         }
+        const seen = this.geoMeasured.get(ctx.path);
+        if (seen) { geo.w = seen.w; geo.h = seen.h; }
         const el = this.stackOf(this.flat(this.builder(closure(null), [geo])), ctx, "z", new SSym(["topLeading"]));
         el.classList.add("sui-grow-both");
+        el.dataset.geo = ctx.path;
+        /** @type {any} */ (el).__given = { w: geo.w, h: geo.h };
         return el;
       }
       case "ContentUnavailableView": {
@@ -1913,7 +1927,15 @@ export class LiveSwiftUI {
         case "layoutPriority": cur.style.flexShrink = "0"; break;
         case "aspectRatio": case "scaledToFit": case "scaledToFill": {
           const r = num(a0);
-          if (r) cur.style.aspectRatio = String(r);
+          if (r) {
+            cur.style.aspectRatio = String(r);
+            // .fit: as wide as offered and as tall as the ratio says (a view that would fill both ways can't keep a ratio)
+            if (!m.args.some((x) => symName(x.v) === "fill") && cur.classList.contains("sui-grow-both")) {
+              cur.classList.remove("sui-grow-both", "sui-grow-h");
+              cur.classList.add("sui-grow-w");
+              Object.assign(cur.style, { width: "100%", height: "auto", maxHeight: "100%", flex: "none", alignSelf: "center" });
+            }
+          }
           if (el.classList.contains("sui-icon")) cur.classList.add("sui-icon-fit");
           break;
         }

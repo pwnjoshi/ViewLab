@@ -234,6 +234,16 @@ let bad = try? JSONDecoder().decode(Book.self, from: Data("{}".utf8))
 print(bad == nil)
 `, 'Swift 300 ["ios", "ui/ux"] nil\n1 A\n58 bytes\n{"page_count":300,"tags":["ios","ui\\/ux"],"title":"Swift"}\ntrue\n');
 
+t("async let", String.raw`
+func double(_ n: Int) async -> Int { n * 2 }
+func total() async -> Int {
+    async let a = double(2)
+    async let b = double(5)
+    return await a + b
+}
+print(await total())
+`, "14\n");
+
 // PG_DUMP=<dir>: write the programs and expected output as files, to check them with the real Swift compiler
 if (process.env.PG_DUMP) {
   const { writeFileSync, mkdirSync } = await import("node:fs");
