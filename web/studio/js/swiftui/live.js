@@ -176,6 +176,12 @@ export class LiveSwiftUI {
     let uuid = 0;
     const mkView = (kind, args) => new SView(kind, args.map((a) => ({ label: a.label ?? null, v: a.v })));
     return {
+      /** "\(x, format: …)" inside a string: the same formatting as Text(x, format: …). */
+      formatValue(v, fmt) {
+        if (v instanceof SSym && v.path[0] === "Date") return dateFormat(v, fmt);
+        if (typeof v === "bigint" || typeof v === "number") return numberFormat(v, fmt);
+        return str(v, self);
+      },
       global(name) {
         switch (name) {
           case "UUID": return new SBuiltin("UUID", () => `${(++uuid).toString(16).padStart(8, "0")}-uuid`);
@@ -554,12 +560,32 @@ export class LiveSwiftUI {
       }
       case "DisclosureGroup": {
         const b = a("isExpanded");
+        const labelFn = closure("label");
         const key = `${ctx.path}`;
         const open = b ? truthy(b.get()) : !!this.sel.get(key);
         const head = h("button", { class: "sui-disclosure", onclick: () => { if (b) b.set(!open); else this.sel.set(key, !open); this.render(); } },
-          h("span", { class: "sui-text grow", text: str(a(null, 0), this) }), h("span", { class: `sui-chev${open ? " open" : ""}` }, icon("chevron.right", { size: 14, weight: 2.6 })));
+          labelFn ? (() => { const l = this.stackOf(this.flat(this.builder(labelFn)), ctx, "h"); l.classList.add("grow"); return l; })() : h("span", { class: "sui-text grow", text: str(a(null, 0), this) }), h("span", { class: `sui-chev${open ? " open" : ""}` }, icon("chevron.right", { size: 14, weight: 2.6 })));
         const body = open ? this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v", new SSym(["leading"]), null) : null;
         return h("div", { class: "sui-vstack sui-grow-w", style: { alignItems: "stretch" } }, head, body);
+      }
+      case "OutlineGroup": {
+        // OutlineGroup(data, children: \.children) { item in … }: a tree; rows with children fold open like DisclosureGroup
+        const kp = a("children"), fn = closure(null) ?? closure("content");
+        const root = a(null, 0);
+        const rows = (items, path, depth) => (items instanceof SArray ? items.items : [items]).map((item, i) => {
+          const key = `${ctx.path}/og${path}.${i}`;
+          let kids = kp ? this.api.call(kp, [item]) : null;
+          if (kids instanceof SOpt) kids = kids.v;
+          const label = this.stackOf(this.flat(this.builder(fn, [item])), ctx, "h");
+          label.classList.add("grow");
+          const pad = { paddingLeft: `${depth * 20}px` };
+          if (!(kids instanceof SArray) || !kids.items.length) return h("div", { class: "sui-hstack sui-grow-w", style: pad }, label);
+          const open = !!this.sel.get(key);
+          const head = h("button", { class: "sui-disclosure", style: pad, onclick: () => { this.sel.set(key, !open); this.render(); } },
+            label, h("span", { class: `sui-chev${open ? " open" : ""}` }, icon("chevron.right", { size: 14, weight: 2.6 })));
+          return h("div", { class: "sui-vstack sui-grow-w", style: { alignItems: "stretch" } }, head, ...(open ? rows(kids, `${path}.${i}`, depth + 1) : []));
+        });
+        return h("div", { class: "sui-vstack sui-grow-w", style: { alignItems: "stretch", gap: "8px" } }, ...rows(root, "", 0));
       }
       case "LazyVGrid": case "LazyHGrid": case "Grid": return this.grid(v, ctx);
       case "GridRow": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "h");
@@ -701,7 +727,7 @@ export class LiveSwiftUI {
   }
 
   // ------------------------------------------------------------------ List / Form / ForEach
-  forEach(v, ctx) {
+  forEach(v, ctx, onSections = null) {
     const data = arg(v, null, 0);
     const idArg = arg(v, "id");
     const f = arg(v, null, "closure") ?? arg(v, "content");
@@ -725,6 +751,8 @@ export class LiveSwiftUI {
       const arg0 = bindingParam && boxes ? boxes[i] : item;
       const kids = this.flat(this.builder(f, [arg0]));
       const path = `${ctx.path}[${id}]`;
+      // ForEach(groups) { g in Section { … } }: inside a List each Section is a section of its own, not a row
+      if (onSections && kids.some((k) => k instanceof SView && k.kind === "Section")) { onSections(kids, path); return; }
       kids.forEach((k, j) => {
         const el = this.view(k, { ...ctx, path: `${path}.${j}` });
         out.push({ el, item, index: i, onDelete, onMove, tagValue: idArg !== undefined || item instanceof SStruct ? this.tagFromId(item, idArg) : item });
@@ -762,7 +790,7 @@ export class LiveSwiftUI {
           return;
         }
         if (k instanceof SView && k.kind === "ForEach") {
-          for (const r of this.forEach(k, { ...lctx, path: p })) addRow(r);
+          for (const r of this.forEach(k, { ...lctx, path: p }, (kids, path) => walk(kids, { ...c, path }))) addRow(r);
           return;
         }
         if (k instanceof SView && (k.kind === "Group" || k.kind === "__group") && !k.mods.length) { walk(this.flat(k.kind === "Group" ? this.builder(arg(k, null, "closure")) : k), { ...c, path: p }); return; }

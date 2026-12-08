@@ -1,6 +1,22 @@
 // Original line icons (24×24, stroked). Keys use SF Symbols *names* so generated SwiftUI
 // can call Image(systemName:) with the same name; the artwork here is our own, not Apple's.
 const P = {
+  // common symbols lessons and student apps use (our own drawings)
+  "person.2": "M9 5a3.3 3.3 0 1 0 0 6.6A3.3 3.3 0 0 0 9 5ZM3 19.5c.6-3.2 3-5 6-5s5.4 1.8 6 5M16 5.5a3 3 0 0 1 0 5.8M17.5 14.6c1.9.6 3.2 2.2 3.5 4.9",
+  "archivebox": "M3.5 4.5h17v4h-17ZM5 8.5v11h14v-11M10 12h4",
+  "battery.100": "M3 7.5h15v9H3ZM20.5 10.5v3M5.5 10h10v4h-10Z",
+  "books.vertical": "M4 4h4v16H4ZM8 4h4v16H8ZM13 5.2l3.8-1 4.1 15.5-3.8 1Z",
+  "fork.knife": "M6 3v5a3 3 0 0 0 6 0V3M9 3v18M17 21V3c-2.2 1.4-3 4.2-3 7.5 0 2 1 3 3 3",
+  "gobackward.15": "M4.5 12a7.5 7.5 0 1 0 2.2-5.3M6.7 3.5v3.2h3.2M9.8 10v5M12.6 10H15M12.6 10v2.3h1.3a1.35 1.35 0 0 1 0 2.7h-1.3",
+  "goforward.30": "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M17.3 3.5v3.2h-3.2M8.6 10h2l-1.1 1.6a1.5 1.5 0 1 1-1 2.7M13.9 10a1.2 2.5 0 1 0 0 5 1.2 2.5 0 1 0 0-5Z",
+  "mappin.and.ellipse": "M12 18.5s-5-4.8-5-8.5a5 5 0 0 1 10 0c0 3.7-5 8.5-5 8.5ZM12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM7.5 17.5c-2 .5-3 1.1-3 1.8 0 1.2 3.4 2.2 7.5 2.2s7.5-1 7.5-2.2c0-.7-1-1.3-3-1.8",
+  "pin": "M8.5 3.5h7M10 3.5v6l-3 3.5h10l-3-3.5v-6M12 13v7.5",
+  "sun.min": "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 5v.5M12 18.5v.5M5 12h.5M18.5 12h.5M7 7l.4.4M16.6 16.6l.4.4M7 17l.4-.4M16.6 7.4l.4-.4",
+  "tray": "M3.5 13.5 6 5h12l2.5 8.5v5h-17ZM3.5 13.5h5a3.5 3.5 0 0 0 7 0h5",
+  "wind": "M3 9h11a2.5 2.5 0 1 0-2.5-2.5M3 13h15a2.5 2.5 0 1 1-2.5 2.5M3 17h7",
+  "fan": "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM11.4 10.1C10.3 7 10.8 3.5 13.8 3.5c2.5 0 2.6 3.4-.9 6.9M13.9 12.6c3.2.5 6 2.6 4.5 5.2-1.3 2.2-4.3.5-5.4-4.3M10.3 13.2c-2.1 2.5-5.4 3.8-6.9 1.2-1.2-2.2 1.8-3.9 6.5-2.7",
+  "building.2": "M3.5 21V8l6-3v16M9.5 21V3.5l11 3.5V21M2.5 21h19M13 9.5h1.5M17 10.5h1.5M13 13.5h1.5M17 14h1.5M13 17.5h1.5M17 17.5h1.5",
+  "building.columns": "M3 9 12 4l9 5ZM5 9.5v8M9.5 9.5v8M14.5 9.5v8M19 9.5v8M3.5 17.5h17M2.5 20.5h19",
   "arrow.down.right.and.arrow.up.left": "M4 14h6v6M20 10h-6V4M10 14l-6.5 6.5M14 10l6.5-6.5",
   "graduationcap": "M2.5 9 12 4.5 21.5 9 12 13.5ZM6.5 11v4.5c1.5 1.5 3.4 2.3 5.5 2.3s4-.8 5.5-2.3V11M21.5 9v6",
   "lightbulb": "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3Z",
@@ -150,6 +166,8 @@ const SOLID = {
   "apple.logo": "M16.3 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.6-1.3-.1-2.5.8-3.1.8-.7 0-1.7-.7-2.7-.7-1.4 0-2.7.8-3.4 2.1-1.5 2.5-.4 6.3 1 8.3.7 1 1.5 2.1 2.6 2.1 1 0 1.4-.7 2.7-.7s1.6.7 2.7.6c1.1 0 1.8-1 2.5-2 .8-1.2 1.1-2.3 1.1-2.4 0 0-2.2-.8-2.2-3.3ZM14.3 6.2c.6-.7 1-1.6.9-2.6-.8 0-1.8.5-2.4 1.3-.5.6-1 1.6-.9 2.5.9.1 1.8-.5 2.4-1.2Z",
   "magnifyingglass": "M10.5 3a7.5 7.5 0 0 1 6 12l4.3 4.3a1.2 1.2 0 0 1-1.7 1.7L14.8 16.7A7.5 7.5 0 1 1 10.5 3Zm0 2.4a5.1 5.1 0 1 0 0 10.2 5.1 5.1 0 0 0 0-10.2Z",
 };
+// Other SF Symbols names for a drawing we already have.
+const ALIAS = { gear: "gearshape", "gear.circle": "gearshape", "pin.circle": "pin", "person.3": "person.2", "fanblades": "fan" };
 let maskSeq = 0;
 const ns = "http://www.w3.org/2000/svg";
 const el = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
@@ -160,7 +178,8 @@ const el = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (c
  * Unknown names fall back to their base name (e.g. "heart.circle" → "heart"), then to "app".
  */
 export function icon(name, { size = 24, weight = 1.8, fill = false } = {}) {
-  let base = name;
+  let base = ALIAS[name] ?? name;
+  if (!P[base] && /\.fill$/.test(base) && ALIAS[base.replace(/\.fill$/, "")]) base = ALIAS[base.replace(/\.fill$/, "")] + ".fill";
   if (!P[base] && /\.fill$/.test(base)) { fill = true; base = base.replace(/\.fill$/, ""); }
   if (base === "sparkles") fill = true; // SF Symbols draws these solid even without ".fill"
   if (!P[base] && !SOLID[base]) base = base.replace(/\.(circle|square|slash|badge\.[a-z]+)$/, "");

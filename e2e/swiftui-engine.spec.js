@@ -548,3 +548,43 @@ struct ContentView: View {
   expect(out.fixed).toBe("nowrap");
   expect(errors).toEqual([]);
 });
+
+test("live app: interpolation with specifier/format, Double(text) ?? 0, UUID.self, OutlineGroup, DisclosureGroup label, Sections from ForEach", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;inset:0;z-index:99999"; document.body.append(host);
+    const live = new LiveSwiftUI(host, { maxScale: 1 });
+    const r = live.load(`import SwiftUI
+struct Node: Identifiable { let id = UUID(); var name: String; var children: [Node]? = nil }
+struct ContentView: View {
+    @State private var text = ""
+    let tree = [Node(name: "Campus", children: [Node(name: "Library")])]
+    private var amount: Double { max(Double(text) ?? 0, 0) }
+    var body: some View {
+        NavigationStack {
+            List {
+                Text("Price \\(2.5, specifier: "%.2f") and \\(1200, format: .number)")
+                Text("Amount \\(amount)")
+                OutlineGroup(tree, children: \\.children) { n in Text(n.name) }
+                DisclosureGroup { Text("inside") } label: { Text("Unit 1") }
+                ForEach(["A", "B"], id: \\.self) { g in
+                    Section { } header: { Text("Head \\(g)") }
+                }
+            }
+            .navigationDestination(for: UUID.self) { _ in Text("x") }
+        }
+    }
+}`, { keepState: false });
+    return { ok: r.ok, err: r.error?.message, text: host.innerText };
+  });
+  expect(out.err).toBeUndefined();
+  expect(out.text).toContain("Price 2.50 and 1,200");
+  expect(out.text).toContain("Amount 0.0");
+  expect(out.text).toContain("Campus");
+  expect(out.text).toContain("Unit 1");
+  expect(out.text).toMatch(/Head A[\s\S]*Head B/i);
+  expect(errors).toEqual([]);
+});

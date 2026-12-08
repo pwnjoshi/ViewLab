@@ -588,6 +588,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
 
   function getMember(v, name, node, opt = false) {
     if (ui && v instanceof SBuiltin && v.name === "Task" && name === "isCancelled") return false; // a preview task is never cancelled mid-wait
+    if (v instanceof SBuiltin && name === "self" && /^[A-Z]/.test(v.name)) return new SType(null, v.name); // UUID.self, Date.self
     if (ui && isUI(v)) return ui.member(v, name, node);
     if (opt) { if (v === NIL) throw NILCHAIN; if (v instanceof SOpt) v = v.v; }
     else if (v instanceof SOpt || v === NIL) {
@@ -1828,6 +1829,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           const t = findBinding(e.l.name, env)?.b?.type;
           if (t?.k === "opt" && ["Double", "Float", "CGFloat"].includes(t.of?.name)) return Number(r);
         }
+        // `Double(text) ?? 0` — a failed Double(...) conversion: the literal is a Double too.
+        if (typeof r === "bigint" && isLit(e.r) && e.l.k === "call" && e.l.callee?.k === "id" && ["Double", "Float", "CGFloat"].includes(e.l.callee.name)) return Number(r);
         return r;
       }
       if (l instanceof SOpt) return l.v;
@@ -2758,6 +2761,13 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     dump: new SBuiltin("dump", (args, node) => builtinPrint(args.slice(0, 1).map((a) => ({ v: "▿ " + describe(a.v, true) })), node, false)),
     min: new SBuiltin("min", (args, node) => { if (args.length < 2) fail("min needs at least two values (or use array.min())", node); return literalsAsDouble(args).reduce((m, x) => { checkComparable(m, x, "min", node); return compare(x, m, node) < 0 ? x : m; }); }),
     max: new SBuiltin("max", (args, node) => { if (args.length < 2) fail("max needs at least two values (or use array.max())", node); return literalsAsDouble(args).reduce((m, x) => { checkComparable(m, x, "max", node); return compare(x, m, node) > 0 ? x : m; }); }),
+    // "\(x, specifier: "%.2f")" and "\(x, format: .number)" in a string (the parser turns them into this call)
+    __interp: new SBuiltin("__interp", (args, node) => {
+      const v = args[0]?.v, spec = argNamed(args, "specifier"), fmt = argNamed(args, "format");
+      if (spec) return formatString(String(spec.v), [v], node);
+      if (fmt && ui?.formatValue) return ui.formatValue(v, fmt.v);
+      return describe(v);
+    }),
     abs: new SBuiltin("abs", (args, node) => { const v = args[0].v; if (typeof v === "bigint") { if (v === INT_MIN) fatal("Arithmetic overflow", node); return v < 0n ? -v : v; } return Math.abs(num(args[0], node)); }),
     sqrt: mathFn("sqrt", Math.sqrt), pow: mathFn("pow", Math.pow), floor: mathFn("floor", Math.floor), ceil: mathFn("ceil", Math.ceil),
     round: mathFn("round", (x) => Math.sign(x) * Math.round(Math.abs(x))), sin: mathFn("sin", Math.sin), cos: mathFn("cos", Math.cos), tan: mathFn("tan", Math.tan),

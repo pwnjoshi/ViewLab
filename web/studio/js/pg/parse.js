@@ -855,6 +855,11 @@ class Parser {
     const toks = lex(part.src, { line: part.line, col: part.col });
     const sub = new Parser(toks);
     const e = sub.parseExpr(0);
+    if (sub.is(",")) {
+      // "\(price, specifier: "%.2f")", "\(n, format: .number)": parsed as a call to the __interp built-in.
+      const call = new Parser(lex(`__interp(${part.src})`, { line: part.line, col: part.col - 9 })).parseExpr(0);
+      return call;
+    }
     if (sub.tok.t !== "eof") sub.fail("Unexpected text in string interpolation");
     return e;
   }

@@ -161,7 +161,7 @@
 .ios .nav-side.right { justify-content: flex-end; }
 /* glass circle / capsule buttons in the bar */
 .ios .bar-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 44px; min-width: 44px; padding: 0 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 44px; min-width: 44px; padding: 0 14px; white-space: nowrap; flex: none;
   border: 0; border-radius: 22px; color: var(--label); cursor: pointer; font: inherit; font-weight: 500; letter-spacing: -0.4px;
 }
 .ios .bar-btn.icon-only { padding: 0; width: 44px; }
