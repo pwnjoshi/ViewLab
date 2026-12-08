@@ -30,7 +30,7 @@ const WRONG = [
   { id: "wrong-tap", area: "self", title: "", code: V(`    @State var n = 0\n    var body: some View { VStack { Text("N \\(n)"); Button("Tap") { } } }`), checks: [{ see: ["N 0"] }, { tap: "Tap" }, { see: ["N 1"] }] },
   { id: "wrong-drag", area: "self", title: "", code: V(`    @State var s = "idle"\n    var body: some View { VStack { Text(s); Color.red.frame(width: 50, height: 50).gesture(DragGesture().onEnded { s = "x \\(Int($0.translation.width))" }) } }`), checks: [{ drag: { of: "~Color", dx: 60 } }, { see: ["x 30"] }] },
   { id: "wrong-gesture-state", area: "self", title: "", code: V(`    @GestureState var d = CGSize.zero\n    var body: some View { VStack { Text("d \\(Int(d.width))"); Color.red.frame(width: 50, height: 50).gesture(DragGesture().updating($d) { v, s, _ in s = v.translation }) } }`), checks: [{ drag: { of: "~Color", dx: 40 } }, { see: ["d 40"] }] },
-  { id: "wrong-unsupported", area: "self", title: "", code: V(`    var body: some View { Text("A").clipped() }`), checks: [{ unsupportedNone: true }] },
+  { id: "wrong-unsupported", area: "self", title: "", code: V(`    var body: some View { Text("A").hoverEffect(.lift) }`), checks: [{ unsupportedNone: true }] },
 ];
 const cases = selftest ? WRONG : only.length ? CASES.filter((c) => only.some((o) => c.id.includes(o))) : CASES;
 

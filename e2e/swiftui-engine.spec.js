@@ -837,7 +837,7 @@ struct ContentView: View {
     var body: some View {
         VStack {
             TextField("Name", text: $name).keyboardType(.default).textContentType(.name)
-            Text("Hi").clipped()
+            Text("Hi").hoverEffect(.lift)
             FancyNewView { Text("Inside") }
         }
     }
@@ -845,7 +845,7 @@ struct ContentView: View {
     await new Promise((r) => setTimeout(r, 200));
     return { unsupported: status?.unsupported ?? null, inside: host.textContent.includes("Inside") };
   });
-  expect(out.unsupported).toEqual(expect.arrayContaining([".clipped", "FancyNewView"]));
+  expect(out.unsupported).toEqual(expect.arrayContaining([".hoverEffect", "FancyNewView"]));
   expect(out.unsupported).not.toContain(".keyboardType");
   expect(out.unsupported).not.toContain(".textContentType");
   expect(out.inside).toBe(true); // an unknown container still shows what it holds

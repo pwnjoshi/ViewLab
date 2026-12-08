@@ -1,6 +1,6 @@
 {
   "date": "2026-12-08",
-  "passed": 66,
+  "passed": 70,
   "total": 70,
   "results": [
     {
@@ -195,28 +195,20 @@
     {
       "id": "position",
       "error": null,
-      "failures": [
-        "~Color#1 centre is at 100,100, expected 50,50"
-      ],
-      "unsupported": [
-        ".position"
-      ],
+      "failures": [],
+      "unsupported": [],
       "area": "Layout",
       "title": ".position places a view's centre",
-      "pass": false
+      "pass": true
     },
     {
       "id": "clipped",
       "error": null,
-      "failures": [
-        "preview reports unsupported: .clipped"
-      ],
-      "unsupported": [
-        ".clipped"
-      ],
+      "failures": [],
+      "unsupported": [],
       "area": "Layout",
       "title": ".clipped() cuts off what spills over",
-      "pass": false
+      "pass": true
     },
     {
       "id": "list-foreach",
@@ -275,15 +267,11 @@
     {
       "id": "list-refresh",
       "error": null,
-      "failures": [
-        "preview reports unsupported: .refreshable"
-      ],
-      "unsupported": [
-        ".refreshable"
-      ],
+      "failures": [],
+      "unsupported": [],
       "area": "Lists",
       "title": ".refreshable is accepted",
-      "pass": false
+      "pass": true
     },
     {
       "id": "nav-title",
@@ -351,15 +339,11 @@
     {
       "id": "detents",
       "error": null,
-      "failures": [
-        "preview reports unsupported: .presentationDetents"
-      ],
-      "unsupported": [
-        ".presentationDetents"
-      ],
+      "failures": [],
+      "unsupported": [],
       "area": "Navigation",
       "title": "presentationDetents on a sheet",
-      "pass": false
+      "pass": true
     },
     {
       "id": "button-tap",

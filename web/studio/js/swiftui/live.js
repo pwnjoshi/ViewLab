@@ -10,7 +10,7 @@
 //  - NavigationStack, sheets, alerts, TabView, List, Form, controls and the common modifiers are drawn here
 //    with the device styles in css/device.css; anything unknown is drawn as its children (or skipped).
 import { runSwift } from "../pg/runtime.js";
-import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict, SRef, SwiftError } from "../pg/values.js";
+import { SBox, SView, SSym, SStruct, SObject, SFunc, SBuiltin, SArray, SOpt, NIL, SType, SRange, STuple, SEnum, SDict, SSet, SRef, SwiftError } from "../pg/values.js";
 import { h, icon } from "../icons.js";
 import { Preview } from "../render.js";
 import { makeProject } from "../model.js";
@@ -1828,6 +1828,41 @@ export class LiveSwiftUI {
         case "multilineTextAlignment": cur.style.textAlign = { leading: "left", center: "center", trailing: "right" }[symName(a0)] ?? ""; break;
         case "lineSpacing": cur.style.lineHeight = `calc(1.3em + ${num(a0) ?? 0}px)`; break;
         case "cornerRadius": cur.style.borderRadius = `${num(a0) ?? 0}px`; cur.style.overflow = "hidden"; break;
+        case "clipped": cur.style.overflow = "hidden"; break;
+        case "position": {
+          // the view's centre goes to (x, y) in its parent, and the view takes all the space it is offered
+          const x = num(named("x")) ?? (a0 instanceof SSym && a0.path[0] === "CGPoint" ? num(a0.args?.find((q) => q.label === "x")?.v) : null) ?? 0;
+          const y = num(named("y")) ?? (a0 instanceof SSym && a0.path[0] === "CGPoint" ? num(a0.args?.find((q) => q.label === "y")?.v) : null) ?? 0;
+          const inner = cur;
+          inner.classList.remove("sui-grow-w", "sui-grow-h", "sui-grow-both");
+          Object.assign(inner.style, { position: "absolute", left: `${x}px`, top: `${y}px`, translate: "-50% -50%" });
+          const w = wrap("sui-position sui-grow-both");
+          w.classList.add("sui-grow-both");
+          w.style.position = "relative";
+          w.style.alignSelf = "stretch";
+          break;
+        }
+        case "refreshable": {
+          // pull down from the top to refresh: a spinner shows while the action runs
+          const f = a0 instanceof SFunc ? a0 : m.args.find((q) => q.v instanceof SFunc)?.v;
+          const spin = h("div", { class: "sui-refresh", "aria-hidden": "true" });
+          cur.prepend(spin);
+          cur.addEventListener("pointerdown", (e) => {
+            const scroller = /** @type {HTMLElement | null} */ (cur.closest(".scroll")) ?? cur;
+            if (scroller.scrollTop > 0) return;
+            const y0 = e.clientY;
+            const move = (ev) => { const d = Math.max(0, ev.clientY - y0); spin.style.height = `${Math.min(70, d / 2)}px`; spin.classList.toggle("ready", d > 100); };
+            const up = (ev) => {
+              window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+              if (ev.clientY - y0 > 100 && f) { spin.classList.add("spinning"); setTimeout(() => this.act(f), 400); }
+              else spin.style.height = "0";
+            };
+            window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+          });
+          break;
+        }
+        // read by the sheet that shows this view (drawPresentations)
+        case "presentationDetents": case "presentationDragIndicator": case "presentationCornerRadius": case "presentationBackground": case "presentationBackgroundInteraction": case "presentationContentInteraction": case "presentationCompactAdaptation": break;
         case "clipShape": case "mask": case "contentShape": {
           if (m.name === "contentShape") break;
           const s = a0 instanceof SView ? a0.kind : symName(a0);
@@ -2111,7 +2146,28 @@ export class LiveSwiftUI {
         const els = kids.map((k, j) => this.view(k, { ...sctx, path: `${sctx.path}.${j}`, axis: "z" }));
         if (els.some((e) => e.classList.contains("sui-fullscreen"))) inner.append(...els);
         else inner.append(h("div", { class: "sui-safe sheet" }, ...els));
-        const sheet = h("div", { class: `sui-sheet ${p.kind}` }, p.kind === "sheet" ? h("div", { class: "sui-grab", "aria-hidden": "true" }) : null, inner);
+        // presentation modifiers on the sheet's content: the smallest detent is where it opens
+        const pmod = (n) => kids.map((k) => (k instanceof SView ? k.mods.find((x) => x.name === n) : null)).find(Boolean);
+        const screenH = this.screen?.clientHeight || 852;
+        const detentH = (d) => {
+          const s = /** @type {any} */ (d);
+          const nm = symName(s);
+          if (nm === "medium") return screenH * 0.5;
+          if (s instanceof SSym && s.path.at(-1) === "fraction") return screenH * (num(s.args?.[0]?.v) ?? 1);
+          if (s instanceof SSym && s.path.at(-1) === "height") return num(s.args?.[0]?.v);
+          return null;
+        };
+        const det = pmod("presentationDetents")?.args[0]?.v;
+        const heights = det instanceof SArray || det instanceof SSet ? (det instanceof SArray ? det.items : [...det.map.values()]).map(detentH) : [];
+        const smallest = heights.length ? Math.min(...heights.map((x) => x ?? screenH - 48)) : null; // .large (or unknown) is the full sheet
+        const indicator = symName(pmod("presentationDragIndicator")?.args[0]?.v);
+        const showGrab = p.kind === "sheet" && (indicator === "visible" || (indicator !== "hidden" && heights.length > 1));
+        const sheet = h("div", { class: `sui-sheet ${p.kind}` }, showGrab ? h("div", { class: "sui-grab", "aria-hidden": "true" }) : null, inner);
+        if (p.kind === "sheet" && smallest !== null) { sheet.style.height = `${Math.min(smallest, screenH - 48)}px`; sheet.classList.add("sui-detent"); }
+        const radius = num(pmod("presentationCornerRadius")?.args[0]?.v);
+        if (radius !== null) sheet.style.borderRadius = `${radius}px ${radius}px 0 0`;
+        const bg = pmod("presentationBackground")?.args[0]?.v;
+        if (bg !== undefined) { const c = colorOf(bg, this); if (c) sheet.style.background = c; }
         const scrim = h("div", { class: "sui-scrim", onclick: (e) => { if (e.target === scrim && p.kind === "sheet") { p.close(); this.render(); } } }, sheet);
         if (!this.shown?.has(p.key)) sheet.classList.add("enter");
         out.push(scrim);

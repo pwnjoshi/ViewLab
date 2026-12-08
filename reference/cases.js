@@ -93,8 +93,9 @@ export const CASES = [
     code: V(`    var body: some View { ViewThatFits { Text("A very long line that cannot possibly fit in eighty points"); Text("Short") }.frame(width: 80) }`),
     checks: [{ see: ["Short"] }, { notSee: ["A very long line that cannot possibly fit in eighty points"] }] },
   { id: "position", area: "Layout", title: ".position places a view's centre",
-    code: V(`    var body: some View { ZStack { Color.clear; Color.red.frame(width: 20, height: 20).position(x: 50, y: 50) }.frame(width: 200, height: 200) }`),
-    checks: [{ centre: { of: "~Color#1", in: "~ZStack", x: 50, y: 50, tol: 2 } }] },
+    // with .position the view's own frame fills the parent, so the check finds the positioned content by its text
+    code: V(`    var body: some View { ZStack { Color.clear; Text("P").frame(width: 20, height: 20).background(Color.red).position(x: 50, y: 50) }.frame(width: 200, height: 200) }`),
+    checks: [{ centre: { of: "P", in: "~ZStack", x: 50, y: 50, tol: 2 } }] },
   { id: "clipped", area: "Layout", title: ".clipped() cuts off what spills over",
     code: V(`    var body: some View { Color.red.frame(width: 200, height: 200).frame(width: 50, height: 50).clipped() }`),
     checks: [{ unsupportedNone: true }] },
