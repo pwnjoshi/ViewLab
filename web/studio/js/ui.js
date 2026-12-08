@@ -147,7 +147,7 @@ export function toggleFullscreen() {
 }
 export function fullscreenButton({ cls = "btn btn-icon btn-ghost" } = {}) {
   if (!fsSupported()) return null;
-  const b = h("button", { class: cls, onclick: () => toggleFullscreen() });
+  const b = h("button", { class: `${cls} fs-toggle`, onclick: () => toggleFullscreen() });
   const draw = () => {
     const on = isFullscreen();
     b.title = on ? "Exit full screen (Esc)" : "Full screen (Ctrl+Shift+F)";
