@@ -4,6 +4,7 @@
 // No dependencies; all text goes into the DOM via textContent.
 import { h } from "./icons.js";
 import { membersAt } from "./swifttypes.js";
+import { formatSwift } from "./swiftformat.js";
 
 const FOLD = " \u2026fold", FOLD_END = "\u2026 "; // placeholder for a folded block: "{ …fold3… }"
 const UNIT = "    "; // indent with 4 spaces, like Xcode and codegen.js
@@ -438,6 +439,24 @@ export class CodeEditor {
     if (out === v.slice(s, e)) return;
     this.#replace(s, e, out, whole ? Math.min(this.ta.selectionStart, s + out.length) : s, whole ? null : s + out.length);
   }
+  /** Format Document (Shift+Alt+F): tidies indentation, spacing and blank lines in one undo step. */
+  formatDocument() {
+    const ta = this.ta, v = ta.value;
+    if (ta.readOnly) return false;
+    const out = formatSwift(v);
+    if (out === v) { this.#flash("Already formatted"); return false; }
+    // keep the caret on the same line, at the same place within the line's text
+    const before = v.slice(0, ta.selectionStart).split("\n");
+    const row = before.length - 1, lineNow = v.split("\n")[row] ?? "";
+    const col = before[row].length, lead = lineNow.match(/^\s*/)[0].length;
+    const lines = out.split("\n"), r = Math.min(row, lines.length - 1);
+    const nl = lines[r], nlead = nl.match(/^\s*/)[0].length;
+    const c = Math.min(nl.length, nlead + Math.max(0, col - lead));
+    const at = lines.slice(0, r).reduce((n, l) => n + l.length + 1, 0) + c;
+    this.#replace(0, v.length, out, at);
+    this.#flash("Formatted");
+    return true;
+  }
   #lineStart(pos) { return this.ta.value.lastIndexOf("\n", pos - 1) + 1; }
   #lineEnd(pos) { const i = this.ta.value.indexOf("\n", pos); return i < 0 ? this.ta.value.length : i; }
   #indentOf(pos) { const s = this.#lineStart(pos); return this.ta.value.slice(s).match(/^[ \t]*/)[0]; }
@@ -756,6 +775,8 @@ export class CodeEditor {
     }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d") { e.preventDefault(); this.duplicateLines(); return; }
     if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "i") { e.preventDefault(); this.reindent(); return; }
+    // Format Document: Shift+Alt+F (⇧⌥F)
+    if (e.shiftKey && e.altKey && !mod && e.code === "KeyF") { e.preventDefault(); this.formatDocument(); return; }
     if (e.key === "Tab" && !mod && !e.altKey) {
       e.preventDefault();
       const multi = v.slice(a, b).includes("\n");

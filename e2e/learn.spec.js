@@ -254,3 +254,16 @@ test("editor: rename (F2) changes every use but not strings or comments; go to d
   await page.locator(".ce-gotoline input").press("Enter");
   expect(await ta.evaluate((el) => el.selectionStart)).toBe(code.indexOf("var item") + 4);
 });
+
+test("editor: Format Document (Shift+Alt+F) tidies indentation and spacing, leaves strings alone, and is one undo step", async ({ page }) => {
+  await page.goto("/studio/playground/new");
+  const ta = page.locator(".ce-input").first();
+  await ta.click();
+  const code = "struct A:View{\n\n\n  var n:Int=0\nvar body:some View{\nText(\"a,b  c\")\n}\n}";
+  await ta.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); el.setSelectionRange(0, 0); }, code);
+  await ta.focus();
+  await ta.press("Shift+Alt+F");
+  await expect(ta).toHaveValue("struct A: View {\n    var n: Int = 0\n    var body: some View {\n        Text(\"a,b  c\")\n    }\n}\n");
+  await ta.press("Control+z");
+  await expect(ta).toHaveValue(code);
+});
