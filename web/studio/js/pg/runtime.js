@@ -589,6 +589,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   function getMember(v, name, node, opt = false) {
     if (ui && v instanceof SBuiltin && v.name === "Task" && name === "isCancelled") return false; // a preview task is never cancelled mid-wait
     if (v instanceof SBuiltin && name === "self" && /^[A-Z]/.test(v.name)) return new SType(null, v.name); // UUID.self, Date.self
+    if (ui && v instanceof SBuiltin && v.name === "Date" && name === "now") return v.fn([]); // Date.now is Date()
     if (ui && isUI(v)) return ui.member(v, name, node);
     if (opt) { if (v === NIL) throw NILCHAIN; if (v instanceof SOpt) v = v.v; }
     else if (v instanceof SOpt || v === NIL) {
@@ -657,6 +658,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (ms) return new SBound(t, ms, name);
     if (name === "self") return t;
     if (name === "init") return t;
+    if (name === "none") return NIL; // Status?.none
+    if (name === "some") return new SBuiltin("some", (args) => args[0]?.v); // Status?.some(.todo)
     fail(`Type '${def.name}' has no member '${name}'`, node);
   }
 
@@ -1384,6 +1387,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         const v = evalExpr(e.e, env);
         if (v === NIL) fatal("Unexpectedly found nil while unwrapping an Optional value", e);
         if (v instanceof SOpt) return v.v;
+        if (ui && (v instanceof SSym || v instanceof SView)) return v; // URL(string: "…")! and other framework values
         fail(`Cannot force unwrap value of non-optional type '${typeDesc(v)}'`, e);
       }
       case "chain": {
@@ -1923,6 +1927,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     if (op === "+" && typeof l === "string" && typeof r === "string") return l + r;
     if (op === "+" && l instanceof SArray && r instanceof SArray) return new SArray([...l.items.map(copyVal), ...r.items.map(copyVal)]);
+    // Text("Hello ") + Text("World").bold(): one line of text in several styles
+    const isText = (x) => x instanceof SView && (x.kind === "Text" || x.kind === "__textcat");
+    if (op === "+" && isText(l) && isText(r)) return new SView("__textcat", [{ label: null, v: l }, { label: null, v: r }]);
     const u = userOperator(op, [l, r], node);
     if (u !== undefined) return u;
     if (l instanceof SOpt || r instanceof SOpt || l === NIL || r === NIL) fail(`Value of optional type '${typeDesc(l instanceof SOpt || l === NIL ? l : r)}' must be unwrapped to a value of type '${typeDesc(l instanceof SOpt ? l.v : r instanceof SOpt ? r.v : l)}'`, node);
@@ -2274,6 +2281,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         case "signum": return base > 0n ? 1n : base < 0n ? -1n : 0n;
         case "advanced": return base + BigInt(intArg(args[0], node));
         case "distance": return BigInt(intArg(args[0], node)) - base;
+        // 1234567.formatted() → "1,234,567"; .formatted(.percent), .currency(code:) go through the SwiftUI formatter
+        case "formatted": return a0 && ui?.formatValue ? ui.formatValue(base, a0.v) : Number(base).toLocaleString("en-US");
       }
     }
     if (typeof base === "number") {
@@ -2289,7 +2298,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         case "squareRoot": return Math.sqrt(base);
         case "truncatingRemainder": { const d = argNamed(args, "dividingBy")?.v; return base % Number(d); }
         case "remainder": { const d = Number(argNamed(args, "dividingBy")?.v); return base - d * Math.round(base / d); }
-        case "formatted": return base.toLocaleString("en-US", { maximumFractionDigits: 3 });
+        case "formatted": return a0 && ui?.formatValue ? ui.formatValue(base, a0.v) : base.toLocaleString("en-US", { maximumFractionDigits: 3 });
       }
     }
     if (typeof base === "boolean" && name === "toggle") { mutate(!base); return undefined; }

@@ -41,6 +41,8 @@ const COLORS = { red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#
   systemGroupedBackground: "var(--bg-grouped)", secondarySystemGroupedBackground: "var(--bg-cell)", background: "var(--bg-plain)",
   systemGray: "#8e8e93", systemGray2: "var(--gray2)", systemGray3: "var(--gray3)", systemGray4: "var(--gray4)", systemGray5: "var(--gray5)", systemGray6: "var(--gray6)",
   label: "var(--label)", secondaryLabel: "var(--label-2)", separator: "var(--sep)" };
+/** Calls on a colour that still give a colour (not view modifiers). */
+const COLOR_SUFFIX = new Set(["opacity", "gradient", "mix", "secondary", "tertiary", "primary", "init"]);
 const FONTS = { largeTitle: [34, 400, 41], title: [28, 400, 34], title2: [22, 400, 28], title3: [20, 400, 25], headline: [17, 600, 22],
   body: [17, 400, 22], callout: [16, 400, 21], subheadline: [15, 400, 20], footnote: [13, 400, 18], caption: [12, 400, 16], caption2: [11, 400, 13] };
 const WEIGHTS = { ultraLight: 100, thin: 200, light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, heavy: 800, black: 900 };
@@ -168,7 +170,7 @@ export class LiveSwiftUI {
     return `${nice} ${i}`;
   }
 
-  isViewDef(d) { return !!d && (d.protocols?.includes("View") || (d.kind === "struct" && d.computed?.has("body") && !d.protocols?.includes("App"))); }
+  isViewDef(d) { return !!d && (d.protocols?.includes("View") || d.protocols?.includes("Shape") || d.protocols?.includes("InsettableShape") || (d.kind === "struct" && d.computed?.has("body") && !d.protocols?.includes("App"))); }
 
   /** The object the interpreter calls for SwiftUI names (see `ui` in runSwift). */
   uiHost() {
@@ -189,6 +191,16 @@ export class LiveSwiftUI {
           case "withAnimation": case "withTransaction": return new SBuiltin(name, (args) => { const f = args.find((a) => a.v instanceof SFunc || a.v instanceof SBuiltin); return f ? self.api.call(f.v) : undefined; });
           case "NavigationPath": return new SBuiltin(name, () => new SArray([]));
           case "CGFloat": return new SBuiltin(name, (args) => Number(args[0]?.v ?? 0));
+          case "Path": return new SBuiltin("Path", (args) => {
+            const p = newPath();
+            const f = args.find((a) => a.v instanceof SFunc)?.v;
+            if (f) self.api.call(f, [p]);
+            const r = (l) => rectOf(args.find((a) => a.label === l)?.v);
+            if (r("ellipseIn")) p.cmds.push(["addEllipse", [{ label: "in", v: args.find((a) => a.label === "ellipseIn").v }]]);
+            if (args.find((a) => a.label === "roundedRect")) p.cmds.push(["addRoundedRect", [{ label: "in", v: args.find((a) => a.label === "roundedRect").v }, ...args.filter((a) => a.label === "cornerRadius")]]);
+            else if (args[0] && args[0].label === null && rectOf(args[0].v)) p.cmds.push(["addRect", [args[0]]]);
+            return p;
+          });
           case "Binding": return new SSym(["Binding"]);
           case "Task": return new SBuiltin("Task", (args) => { const f = args.find((a) => a.v instanceof SFunc); if (f) self.api.call(f.v); return undefined; });
         }
@@ -230,6 +242,16 @@ export class LiveSwiftUI {
           });
         }
         if (v instanceof SSym) {
+          if (v.path[0] === "__path") {
+            if (PATH_METHODS.has(name)) return new SBuiltin(name, (args) => { v.cmds.push([name, args.map((a) => ({ label: a.label ?? null, v: a.v }))]); return undefined; });
+            // Path { … }.fill(.teal): the path becomes a view with that modifier
+            return new SBuiltin(name, (args) => new SView("__pathview", [{ label: null, v }], [{ name, args: args.map((a) => ({ label: a.label ?? null, v: a.v })) }]));
+          }
+          if (v.path[0] === "__rect") return rectMember(v, name);
+          if ((v.path[0] === "CGPoint" || v.path[0] === "CGSize") && v.args && v.path.length === 1) {
+            const f = v.args.find((a) => a.label === name)?.v;
+            if (f !== undefined) return f;
+          }
           if (v.path[0] === "Date" && v.t !== undefined) return dateMember(v, name);
           if (v.path[0] === "__insets") return { top: v.top ?? 59, bottom: 34 }[name] ?? 0; // an iPhone with a Dynamic Island
           if (v.path[0] === "__geo" && name === "safeAreaInsets") { const ins = new SSym(["__insets"]); ins.top = v.top; return ins; }
@@ -442,6 +464,9 @@ export class LiveSwiftUI {
 
   /** Draws one view value (a user View struct, an SView, a string from a builder…). */
   view(v, ctx) {
+    if (v instanceof SStruct && (v.def.protocols?.includes("Shape") || v.def.protocols?.includes("InsettableShape")) && !v.def.computed?.has("body")) return this.customShape(v);
+    if (v instanceof SView && v.kind === "__pathview") return this.mods(this.pathView(v.args[0].v, null), v, ctx);
+    if (v instanceof SSym && v.path[0] === "__path") return this.pathView(v, null);
     if (v instanceof SStruct && this.isViewDef(v.def)) {
       const r = this.resolve(v, ctx);
       const kids = this.flat(r.body);
@@ -451,7 +476,20 @@ export class LiveSwiftUI {
     }
     if (!(v instanceof SView)) {
       if (typeof v === "string") return h("span", { class: "sui-text", text: v });
-      if (v instanceof SSym && colorOf(v, this)) return this.view(new SView("Color", [{ label: null, v }]), ctx);
+      if (v instanceof SSym && v.path[0] === "ContentUnavailableView" && v.path[1] === "search") {
+        // ContentUnavailableView.search / .search(text: "pizza")
+        const q = v.args?.find((x) => x.label === "text")?.v;
+        return this.view(new SView("ContentUnavailableView", [{ label: null, v: q ? `No Results for “${str(q, this)}”` : "No Results" }, { label: "systemImage", v: "magnifyingglass" }, { label: "description", v: "Check the spelling or try a new search." }]), ctx);
+      }
+      if (v instanceof SSym) {
+        // Color.gray.frame(width: 200).ignoresSafeArea(): a colour followed by view modifiers
+        const mods = [];
+        let s = v;
+        while (s.base && s.path.length === 1 && s.args && !COLOR_SUFFIX.has(s.path[0])) { mods.unshift({ name: s.path[0], args: s.args }); s = s.base; }
+        const last = s.path[s.path.length - 1];
+        if (s.args && s.path.length > 1 && !(last in COLORS) && !COLOR_SUFFIX.has(last)) { mods.unshift({ name: last, args: s.args }); s = new SSym(s.path.slice(0, -1)); }
+        if (colorOf(s, this)) return this.view(new SView("Color", [{ label: null, v: s }], mods), ctx);
+      }
       return h("span", { class: "sui-unknown", text: this.api.describe(v) });
     }
     if (v.kind === "__user") {
@@ -492,11 +530,21 @@ export class LiveSwiftUI {
     const closure = (label) => arg(v, label, "closure");
     switch (v.kind) {
       case "Text": return this.text(v, ctx);
+      case "__textcat": {
+        // Text + Text: the parts flow as one paragraph, each keeping its own style
+        const parts = [];
+        const walk = (x) => { if (x instanceof SView && x.kind === "__textcat" && !x.mods.length) x.args.forEach((y) => walk(y.v)); else parts.push(x); };
+        walk(v);
+        return h("span", { class: "sui-text sui-textcat" }, ...parts.map((x, i) => { const e = this.view(x, { ...ctx, path: `${ctx.path}.t${i}` }); e.style.display = "inline"; return e; }));
+      }
       case "Image": return this.image(v, ctx);
       case "Label": {
-        const titleClosure = closure("title");
+        // Label { Text("Custom") } icon: { … }: the first trailing closure is the title
+        const titleClosure = closure("title") ?? (closure("icon") ? closure(null) : null);
         const title = titleClosure ? this.children(titleClosure, ctx, "h") : [h("span", { class: "sui-text", text: str(a(null, 0), this) })];
         const ic = a("systemImage") !== undefined ? h("span", { class: "sui-icon sui-label-icon" }, sfIcon(str(a("systemImage"), this))) : closure("icon") ? this.children(closure("icon"), ctx, "h")[0] : null;
+        // inside ContentUnavailableView: a large icon over a bold title
+        if (ctx.labelStyle === "unavailable") return h("div", { class: "sui-vstack", style: { alignItems: "center", gap: "10px" } }, a("systemImage") !== undefined ? h("span", { class: "sui-icon", style: { color: "var(--label-2)" } }, sfIcon(str(a("systemImage"), this), 52)) : ic, h("b", {}, ...title));
         if (ctx.labelStyle === "iconOnly") return ic ?? h("span");
         if (ctx.labelStyle === "titleOnly") return h("span", { class: "sui-hstack", style: { gap: "8px" } }, ...title);
         return h("span", { class: "sui-label" }, ic, ...title);
@@ -554,9 +602,25 @@ export class LiveSwiftUI {
         return h("div", { class: "sui-progress sui-grow-w" }, label, h("div", { class: "progress" }, h("i", { style: { width: `${Math.max(0, Math.min(1, (num(val) ?? 0) / total)) * 100}%` } })));
       }
       case "Gauge": {
+        // Gauge(value:in:) { label } currentValueLabel: { … } minimumValueLabel: { … } maximumValueLabel: { … }
         const val = num(a("value")) ?? 0, r = a("in");
         const [lo, hi] = r instanceof SRange ? [Number(r.lo), Number(r.hi)] : [0, 1];
-        return h("div", { class: "sui-progress sui-grow-w" }, h("div", { class: "progress" }, h("i", { style: { width: `${((val - lo) / (hi - lo || 1)) * 100}%` } })));
+        const frac = Math.max(0, Math.min(1, (val - lo) / (hi - lo || 1)));
+        const part = (label) => { const f = closure(label); if (!f) return null; const e = this.stackOf(this.flat(this.builder(f)), { ...ctx, path: `${ctx.path}.${label ?? "label"}` }, "h"); e.classList.add("sui-gauge-part"); return e; };
+        const style = symName(v.mods.find((m) => m.name === "gaugeStyle")?.args[0]?.v) ?? "";
+        const label = part(null) ?? part("label"), current = part("currentValueLabel"), min = part("minimumValueLabel"), max = part("maximumValueLabel");
+        if (/Circular/i.test(style)) {
+          // a ring: an open arc for .accessoryCircular, a closed one for .accessoryCircularCapacity
+          const open = !/Capacity/.test(style), span = open ? 270 : 360, start = open ? 225 : 0;
+          const ring = h("div", { class: "sui-gauge-ring" }, h("div", { class: "sui-gauge-arc", style: { background: `conic-gradient(from ${start}deg, var(--tint) 0deg ${frac * span}deg, var(--fill-ios) ${frac * span}deg ${span}deg, transparent ${span}deg)` } }),
+            h("div", { class: "sui-gauge-center" }, current ?? label));
+          if (open && (min || max)) ring.append(h("div", { class: "sui-gauge-ends" }, min ?? h("span"), max ?? h("span")));
+          return ring;
+        }
+        const top = label || current ? h("div", { class: "sui-hstack sui-gauge-top" }, label ?? h("span"), h("div", { class: "sui-spacer" }), current) : null;
+        const bar = h("div", { class: "progress" }, h("i", { style: { width: `${frac * 100}%` } }));
+        const ends = min || max ? h("div", { class: "sui-hstack sui-gauge-top" }, min ?? h("span"), h("div", { class: "sui-spacer" }), max) : null;
+        return h("div", { class: "sui-progress sui-grow-w" }, top, bar, ends);
       }
       case "DisclosureGroup": {
         const b = a("isExpanded");
@@ -588,6 +652,22 @@ export class LiveSwiftUI {
         return h("div", { class: "sui-vstack sui-grow-w", style: { alignItems: "stretch", gap: "8px" } }, ...rows(root, "", 0));
       }
       case "LazyVGrid": case "LazyHGrid": case "Grid": return this.grid(v, ctx);
+      case "ViewThatFits": {
+        // every child is laid out at its natural size, then the first that fits the space is kept
+        const axes = symName(a("in", 0)) ?? "both";
+        const kids = this.flat(this.builder(closure(null) ?? closure("content"))).map((k, i) => this.view(k, { ...ctx, path: `${ctx.path}.vtf${i}` }));
+        kids.forEach((k) => { k.style.gridArea = "1 / 1"; k.style.width = "max-content"; k.style.visibility = "hidden"; });
+        const el = h("div", { class: "sui-vtf sui-grow-w" }, ...kids);
+        const pick = () => {
+          if (!el.isConnected) return;
+          const W = el.clientWidth + 0.5, H = el.parentElement?.clientHeight ?? Infinity;
+          let chosen = kids.findIndex((k) => (axes === "vertical" || k.offsetWidth <= W) && (axes === "horizontal" || k.offsetHeight <= H + 0.5));
+          if (chosen < 0) chosen = kids.length - 1;
+          kids.forEach((k, i) => { if (i === chosen) { k.style.width = ""; k.style.visibility = ""; } else k.style.display = "none"; });
+        };
+        requestAnimationFrame(pick);
+        return el;
+      }
       case "GridRow": return this.stackOf(this.flat(this.builder(closure(null))), ctx, "h");
       case "GeometryReader": {
         // the screen's size less its safe area; in a NavigationStack page the bar (44 pt) is part of the top inset
@@ -600,6 +680,15 @@ export class LiveSwiftUI {
       }
       case "ContentUnavailableView": {
         const desc = a("description");
+        // ContentUnavailableView { Label(…) } description: { Text(…) } actions: { Button(…) }
+        if (closure(null) || closure("label")) {
+          const part = (f, axis) => (f instanceof SFunc ? this.stackOf(this.flat(this.builder(f)), { ...ctx, labelStyle: "unavailable" }, axis) : null);
+          const lab = part(closure(null) ?? closure("label"), "v");
+          lab.classList.add("sui-unavailable-title");
+          const d = part(desc, "v");
+          d?.classList.add("sui-unavailable-desc");
+          return h("div", { class: "sui-unavailable sui-grow-both" }, lab, d, part(closure("actions"), "v"));
+        }
         return h("div", { class: "sui-unavailable sui-grow-both" },
           a("systemImage") !== undefined ? h("span", { class: "sui-icon", style: { fontSize: "48px", color: "var(--label-2)" } }, sfIcon(str(a("systemImage"), this), 52)) : null,
           h("b", { text: str(a(null, 0), this) }),
@@ -674,9 +763,9 @@ export class LiveSwiftUI {
     else if (fmt !== undefined && (typeof t === "bigint" || typeof t === "number")) s = numberFormat(t, fmt);
     else if (arg(v, "verbatim") !== undefined) s = str(arg(v, "verbatim"), this);
     else s = str(t, this);
-    s = s.replace(/\*\*(.+?)\*\*/g, "\u0001$1\u0002"); // **bold** markdown in a literal
     const el = h("span", { class: "sui-text" });
-    if (s.includes("\u0001")) for (const part of s.split(/(\u0001.*?\u0002)/)) el.append(part.startsWith("\u0001") ? h("b", { text: part.slice(1, -1) }) : part);
+    // Markdown in a text literal: **bold**, *italic*, `code`, ~~struck~~, [link](url); Text(verbatim:) shows it as typed
+    if (arg(v, "verbatim") === undefined && /[*_`~[]/.test(s)) el.append(...markdown(s));
     else el.textContent = s;
     return el;
   }
@@ -700,11 +789,45 @@ export class LiveSwiftUI {
     return h("span", { class: "sui-image", title: name }, sfIcon("photo", 28), h("small", { text: name }));
   }
 
+  /** A Path drawn as SVG in its frame. pathOf(w, h) gives the path for that size (custom Shapes). */
+  pathView(path, pathOf) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("class", "sui-path-svg");
+    const pe = document.createElementNS(svgNS, "path");
+    pe.setAttribute("fill", "currentColor");
+    svg.append(pe);
+    const el = h("div", { class: "sui-shape sui-grow-both sui-path" }, svg);
+    el.dataset.shape = "Path";
+    el.__svgPath = pe;
+    const draw = (pp) => { if (pp?.cmds) pe.setAttribute("d", pathD(pp.cmds)); };
+    if (path) draw(path);
+    if (pathOf) {
+      // the size is known only after layout, so the path is drawn once the frame settles
+      let lastW = -1, lastH = -1;
+      const go = () => {
+        if (!el.isConnected) return;
+        const w = el.clientWidth, hh = el.clientHeight;
+        if (w === lastW && hh === lastH) return;
+        lastW = w; lastH = hh;
+        try { draw(pathOf(w, hh)); } catch (e) { pe.setAttribute("d", ""); el.dataset.err = String(e?.message ?? e); }
+      };
+      requestAnimationFrame(go);
+      if (typeof ResizeObserver !== "undefined") { const ro = new ResizeObserver(() => { if (!el.isConnected) { ro.disconnect(); return; } go(); }); requestAnimationFrame(() => ro.observe(el)); }
+    }
+    return el;
+  }
+  /** struct Triangle: Shape { func path(in rect: CGRect) -> Path { … } } */
+  customShape(v) {
+    const api = this.api;
+    return this.pathView(null, (w, hh) => api.invoke(v, "path", [{ label: "in", v: makeRect(0, 0, w, hh) }]));
+  }
+
   shape(v, ctx) {
     const el = h("div", { class: "sui-shape sui-grow-both" });
     if (v.kind === "Color") el.style.background = colorOf(v, this) ?? "var(--label)";
     else el.style.background = "var(--label)";
-    if (v.kind === "Circle") el.style.borderRadius = "50%", el.classList.add("sui-circle");
+    if (v.kind === "Circle") { el.style.borderRadius = "50%"; el.style.clipPath = "circle(closest-side)"; el.classList.add("sui-circle"); }
     if (v.kind === "Capsule") el.style.borderRadius = "9999px";
     if (v.kind === "Ellipse") el.style.borderRadius = "50%";
     if (v.kind === "RoundedRectangle") el.style.borderRadius = `${num(arg(v, "cornerRadius")) ?? 10}px`;
@@ -854,6 +977,7 @@ export class LiveSwiftUI {
   }
 
   grid(v, ctx) {
+    if (v.kind === "Grid") return this.tableGrid(v, ctx);
     const kids = this.flat(this.builder(arg(v, null, "closure")));
     const cols = listOf(arg(v, "columns") ?? arg(v, "rows"), this);
     const els = [];
@@ -873,6 +997,50 @@ export class LiveSwiftUI {
     else el.style.gridTemplateColumns = tracks.length ? tracks.join(" ") : "repeat(auto-fill, minmax(80px, 1fr))";
     const sp = num(arg(v, "spacing"));
     el.style.gap = `${sp ?? 8}px`;
+    return el;
+  }
+
+  /** Grid { GridRow { … } }: cells line up in columns; anything outside a GridRow spans the whole width. */
+  tableGrid(v, ctx) {
+    const kids = this.flat(this.builder(arg(v, null, "closure")));
+    const modOf = (k, name) => (k instanceof SView ? k.mods.find((m) => m.name === name) : null);
+    const rows = [];
+    kids.forEach((k, i) => {
+      if (k instanceof SView && k.kind === "GridRow") {
+        const cells = [];
+        this.flat(this.builder(arg(k, null, "closure"))).forEach((c, j) => {
+          if (c instanceof SView && c.kind === "ForEach") this.forEach(c, { ...ctx, path: `${ctx.path}.${i}.${j}` }).forEach((x) => cells.push({ el: x.el, span: 1, align: null }));
+          else cells.push({ el: this.view(c, { ...ctx, path: `${ctx.path}.${i}.${j}`, axis: "h" }), span: num(modOf(c, "gridCellColumns")?.args[0]?.v) ?? 1, align: symName(modOf(c, "gridColumnAlignment")?.args[0]?.v) });
+        });
+        rows.push({ cells, rowAlign: symName(arg(k, "alignment")) });
+      } else rows.push({ full: this.view(k, { ...ctx, path: `${ctx.path}.${i}`, axis: "v" }) });
+    });
+    const ncols = Math.max(1, ...rows.map((r) => (r.cells ? r.cells.reduce((n, c) => n + c.span, 0) : 1)));
+    // a column takes the alignment that one of its cells asks for (gridColumnAlignment)
+    const colAlign = [];
+    for (const r of rows) if (r.cells) { let col = 0; for (const c of r.cells) { if (c.align) colAlign[col] = c.align; col += c.span; } }
+    const al = symName(arg(v, "alignment")) ?? "center";
+    const jx = (n) => (/leading|Leading/.test(n ?? "") ? "start" : /trailing|Trailing/.test(n ?? "") ? "end" : "center");
+    const ay = (n) => (/^top/.test(n ?? "") || n === "firstTextBaseline" ? "start" : /^bottom/.test(n ?? "") || n === "lastTextBaseline" ? "end" : "center");
+    const el = h("div", { class: "sui-tgrid", style: {
+      gridTemplateColumns: `repeat(${ncols}, auto)`,
+      columnGap: `${num(arg(v, "horizontalSpacing")) ?? 8}px`, rowGap: `${num(arg(v, "verticalSpacing")) ?? 8}px`,
+      justifyItems: jx(al), alignItems: ay(al) } });
+    for (const r of rows) {
+      if (r.full) { r.full.style.gridColumn = "1 / -1"; if (r.full.classList.contains("sui-divider")) r.full.style.justifySelf = "stretch"; el.append(r.full); continue; }
+      let col = 0;
+      for (const c of r.cells) {
+        if (c.span > 1) c.el.style.gridColumn = `span ${c.span}`;
+        const ca = colAlign[col];
+        if (ca && c.span === 1) c.el.style.justifySelf = jx(ca);
+        if (r.rowAlign) c.el.style.alignSelf = ay(r.rowAlign);
+        if (c.el.classList.contains("sui-grow-w") || c.el.classList.contains("sui-grow-both") || c.el.classList.contains("sui-shape")) c.el.style.justifySelf = "stretch";
+        el.append(c.el);
+        col += c.span;
+      }
+      // an unfilled row leaves its last columns empty, as in SwiftUI
+      if (col < ncols) el.append(h("span", { style: { gridColumn: `span ${ncols - col}` } }));
+    }
     return el;
   }
 
@@ -1006,6 +1174,10 @@ export class LiveSwiftUI {
     input.value = String(cur);
     input.style.setProperty("--v", `${((cur - lo) / (hi - lo || 1)) * 100}%`);
     input.oninput = () => { const n = Number(input.value); b?.set(typeof b.get() === "bigint" ? BigInt(Math.round(n)) : n); this.render(); };
+    // minimumValueLabel: { Image(systemName: "speaker") } maximumValueLabel: { … } sit at the ends
+    const end = (l) => { const f = arg(v, l); return f instanceof SFunc ? this.stackOf(this.flat(this.builder(f)), { ...ctx, path: `${ctx.path}.${l}` }, "h") : null; };
+    const mn = end("minimumValueLabel"), mx = end("maximumValueLabel");
+    if (mn || mx) { input.style.flex = "1"; return h("div", { class: "sui-control sui-grow-w sui-slider-ends" }, mn, input, mx); }
     return h("div", { class: "sui-control sui-grow-w" }, input);
   }
 
@@ -1320,8 +1492,10 @@ export class LiveSwiftUI {
           break;
         }
         case "background": {
-          const c = a0 instanceof SView || a0 instanceof SStruct ? null : colorOf(a0, this);
-          const content = a0 instanceof SFunc ? this.flat(this.builder(a0)) : a0 instanceof SView || a0 instanceof SStruct ? [a0] : null;
+          // .background(alignment: .bottom) { … }: the content is the closure, not the first argument
+          const bgArg = a0 === named("alignment") ? m.args.find((x) => x.label !== "alignment")?.v : a0;
+          const c = bgArg instanceof SView || bgArg instanceof SStruct ? null : colorOf(bgArg, this);
+          const content = bgArg instanceof SFunc ? this.flat(this.builder(bgArg)) : bgArg instanceof SView || bgArg instanceof SStruct ? [bgArg] : null;
           if (c) {
             cur.style.background = c;
             // .background(color, in: Capsule()) clips the fill to that shape
@@ -1341,7 +1515,9 @@ export class LiveSwiftUI {
           break;
         }
         case "overlay": {
-          const content = a0 instanceof SFunc ? this.flat(this.builder(a0)) : a0 instanceof SView || a0 instanceof SStruct ? [a0] : [];
+          // .overlay(Circle()), .overlay { … } and .overlay(alignment: .topTrailing) { … }
+          const body = m.args.find((x) => x.label !== "alignment" && (x.v instanceof SFunc || x.v instanceof SView || x.v instanceof SStruct || x.v instanceof SSym))?.v;
+          const content = body instanceof SFunc ? this.flat(this.builder(body)) : body !== undefined ? [body] : [];
           const host = cur.classList.contains("sui-wrap") ? cur : wrap();
           host.classList.add("sui-has-bg");
           const [y, x] = zAlign(symName(named("alignment")));
@@ -1351,19 +1527,57 @@ export class LiveSwiftUI {
         }
         case "foregroundStyle": case "foregroundColor": {
           const c = colorOf(a0, this);
-          if (c) { cur.style.color = c; cur.classList.add("sui-fg"); if (el.classList.contains("sui-shape") && cur === el) el.style.background = c; }
+          if (c) { cur.style.color = c; cur.classList.add("sui-fg"); if (el.classList.contains("sui-shape") && cur === el && !el.__svgPath) el.style.background = c; }
           else if (a0 instanceof SView && /Gradient$/.test(a0.kind)) { cur.style.backgroundImage = gradientCss(a0, this); cur.classList.add("sui-gradient-text"); }
           break;
         }
         case "fill": {
           const c = colorOf(a0, this);
+          if (el.__svgPath) { paintPath(el, this, a0, null); break; }
           if (el.classList.contains("sui-shape")) { el.style.background = c ?? (a0 instanceof SView ? gradientCss(a0, this) : el.style.background); }
           break;
         }
         case "stroke": case "strokeBorder": {
-          const c = colorOf(a0, this) ?? "var(--label)";
-          const lw = num(named("lineWidth")) ?? num(m.args[1]?.v) ?? 1;
-          if (el.classList.contains("sui-shape")) { el.style.background = "transparent"; el.style.boxShadow = `inset 0 0 0 ${lw}px ${c}`; }
+          // .stroke(.red, lineWidth: 3) or .stroke(.red, style: StrokeStyle(lineWidth: 4, dash: [6, 4]))
+          const c = colorOf(a0, this) ?? (a0 instanceof SView && /Gradient$/.test(a0.kind) ? null : "var(--label)");
+          const st = named("style") ?? m.args.find((x) => x.v instanceof SView && x.v.kind === "StrokeStyle")?.v;
+          const lw = num(named("lineWidth")) ?? (st instanceof SView ? num(arg(st, "lineWidth")) : null) ?? (typeof m.args[1]?.v === "number" || typeof m.args[1]?.v === "bigint" ? num(m.args[1].v) : null) ?? 1;
+          const dash = st instanceof SView ? listOf(arg(st, "dash"), this).map((x) => num(x) ?? 0) : [];
+          if (!el.classList.contains("sui-shape")) break;
+          if (el.__svgPath) { paintPath(el, this, a0, { lw, dash, cap: st instanceof SView ? symName(arg(st, "lineCap")) : null, join: st instanceof SView ? symName(arg(st, "lineJoin")) : null }); break; }
+          const col = c ?? "var(--tint)";
+          el.style.background = "transparent";
+          if (el.dataset.shape === "Circle") {
+            // a ring just inside the circle; trim(from:to:) later masks part of it
+            el.style.background = `radial-gradient(closest-side, transparent calc(100% - ${lw}px - 0.5px), ${col} calc(100% - ${lw}px), ${col} calc(100% - 0.5px), transparent 100%)`;
+            if (a0 instanceof SView && /Gradient$/.test(a0.kind)) {
+              el.style.background = gradientCss(a0, this);
+              el.style.mask = el.style.webkitMask = `radial-gradient(closest-side, transparent calc(100% - ${lw}px - 0.5px), #000 calc(100% - ${lw}px), #000 calc(100% - 0.5px), transparent 100%)`;
+            }
+            if (dash.length) el.dataset.dash = "1";
+          } else if (dash.length) {
+            el.style.border = `${lw}px dashed ${col}`;
+            el.style.boxSizing = "border-box";
+          } else {
+            el.style.boxShadow = `inset 0 0 0 ${lw}px ${col}`;
+          }
+          break;
+        }
+        case "trim": {
+          // Circle().trim(from: 0, to: 0.7): a conic mask; 0 is at the trailing side, going clockwise
+          const from = Math.max(0, num(named("from")) ?? 0), to = Math.min(1, num(named("to")) ?? 1);
+          if (el.__svgPath) {
+            const pe = el.__svgPath;
+            pe.setAttribute("pathLength", "1");
+            pe.setAttribute("stroke-dasharray", `${to - from} 1`);
+            pe.setAttribute("stroke-dashoffset", String(-from));
+          } else if (el.dataset.shape === "Circle" || el.dataset.shape === "Ellipse") {
+            el.dataset.trim = `${from},${to}`;
+            const g = `conic-gradient(from 90deg, transparent ${from * 360}deg, #000 ${from * 360}deg, #000 ${to * 360}deg, transparent ${to * 360}deg)`;
+            const old = el.style.mask && el.style.mask !== "none" ? el.style.mask : "";
+            el.style.mask = el.style.webkitMask = old ? `${old}, ${g}` : g;
+            if (old) el.style.maskComposite = "intersect";
+          }
           break;
         }
         case "font": cur.style.font = fontCss(a0, this) ?? ""; cur.classList.add("sui-font"); break;
@@ -1385,6 +1599,23 @@ export class LiveSwiftUI {
         case "monospaced": case "monospacedDigit": cur.style.fontVariantNumeric = "tabular-nums"; if (m.name === "monospaced") cur.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace"; break;
         case "textCase": cur.style.textTransform = symName(a0) === "uppercase" ? "uppercase" : symName(a0) === "lowercase" ? "lowercase" : ""; break;
         case "kerning": case "tracking": cur.style.letterSpacing = `${num(a0) ?? 0}px`; break;
+        case "truncationMode": {
+          // .middle and .head: CSS only ellipsizes the end, so a one-line text is cut by measuring it
+          const mode = symName(a0);
+          const t = el.classList.contains("sui-text") ? el : null;
+          if (!t || (mode !== "middle" && mode !== "head")) break;
+          requestAnimationFrame(() => {
+            if (!t.isConnected || t.style.webkitLineClamp !== "1") return;
+            const full = t.textContent ?? "";
+            Object.assign(t.style, { display: "block", whiteSpace: "nowrap", overflow: "hidden", webkitLineClamp: "", textOverflow: "clip", minWidth: "0", maxWidth: "100%" });
+            if (t.scrollWidth <= t.clientWidth + 0.5) return;
+            const cut = (n) => (mode === "head" ? "…" + full.slice(full.length - n) : full.slice(0, Math.ceil(n / 2)) + "…" + full.slice(full.length - Math.floor(n / 2)));
+            let lo = 0, hi = full.length;
+            while (lo < hi) { const mid = (lo + hi + 1) >> 1; t.textContent = cut(mid); if (t.scrollWidth <= t.clientWidth + 0.5) lo = mid; else hi = mid - 1; }
+            t.textContent = cut(lo);
+          });
+          break;
+        }
         case "lineLimit": if (num(a0)) { cur.style.display = "-webkit-box"; cur.style.webkitLineClamp = String(num(a0)); cur.style.webkitBoxOrient = "vertical"; cur.style.overflow = "hidden"; } break;
         case "multilineTextAlignment": cur.style.textAlign = { leading: "left", center: "center", trailing: "right" }[symName(a0)] ?? ""; break;
         case "lineSpacing": cur.style.lineHeight = `calc(1.3em + ${num(a0) ?? 0}px)`; break;
@@ -1406,7 +1637,23 @@ export class LiveSwiftUI {
         case "rotationEffect": { const deg = angleDeg(a0); cur.style.transform = `${cur.style.transform ?? ""} rotate(${deg}deg)`.trim(); break; }
         case "scaleEffect": { const s = num(a0) ?? 1; cur.style.transform = `${cur.style.transform ?? ""} scale(${s})`.trim(); break; }
         case "zIndex": cur.style.zIndex = String(num(a0) ?? 0); cur.style.position ||= "relative"; break;
+        case "tint": { const c = colorOf(a0, this); if (c) cur.style.setProperty("--tint", c); break; } // ProgressView, Toggle, Gauge … in that colour
         case "ignoresSafeArea": case "edgesIgnoringSafeArea": cur.classList.add("sui-ignore-safe"); break;
+        case "safeAreaInset": {
+          // .safeAreaInset(edge: .bottom) { Button(…) }: a bar pinned to that edge; the view fills the rest
+          const fn = m.args.find((x) => x.v instanceof SFunc)?.v;
+          if (!fn) break;
+          const edge = symName(named("edge")) ?? "bottom";
+          const horizontal = edge === "leading" || edge === "trailing";
+          const bar = this.stackOf(this.flat(this.builder(fn)), { ...ctx, path: `${ctx.path}.inset` }, horizontal ? "v" : "h");
+          bar.classList.add("sui-inset-bar");
+          const sp = num(named("spacing"));
+          const box = h("div", { class: `sui-${horizontal ? "hstack" : "vstack"} sui-grow-both sui-inset-host`, style: { gap: sp !== null ? `${sp}px` : "0", alignItems: "stretch" } });
+          cur.classList.add("grow");
+          if (edge === "top" || edge === "leading") box.append(bar, cur); else box.append(cur, bar);
+          cur = box;
+          break;
+        }
         case "hidden": cur.style.visibility = "hidden"; break;
         case "fixedSize": {
           // fixedSize() fixes both axes; fixedSize(horizontal: false, vertical: true) lets text wrap and only stops it being cut short.
@@ -1502,7 +1749,7 @@ export class LiveSwiftUI {
         }
         case "listRowBackground": cur.__rowBg = colorOf(a0, this) ?? ""; break;
         case "listRowSeparator": cur.__noSeparator = symName(a0) === "hidden"; break;
-        case "badge": if (a0 !== undefined && a0 !== NIL && !(typeof a0 === "bigint" && a0 === 0n)) { cur.append(h("span", { class: "sui-row-badge", text: str(a0, this) })); } break;
+        case "badge": if (a0 !== undefined && a0 !== NIL && !(typeof a0 === "bigint" && a0 === 0n)) { const w = wrap("sui-hstack sui-grow-w sui-badged"); w.append(h("span", { class: "sui-row-badge", text: str(a0, this) })); } break;
         case "accessibilityLabel": case "accessibilityHint": cur.setAttribute("aria-label", str(a0, this)); break;
         case "help": cur.title = str(a0, this); break;
         case "preferredColorScheme": if (symName(a0)) this.screen.classList.toggle("dark", symName(a0) === "dark"); break;
@@ -1750,6 +1997,137 @@ function arg(v, label, i) {
   return unl[i ?? 0]?.v;
 }
 const truthy = (v) => v === true || (v instanceof SOpt && truthy(v.v));
+/** Inline Markdown as DOM nodes (the subset SwiftUI's Text renders). */
+function markdown(src) {
+  const out = [];
+  const re = /\*\*(.+?)\*\*|__(.+?)__|\*(.+?)\*|\b_(.+?)_\b|`(.+?)`|~~(.+?)~~|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let last = 0, m;
+  while ((m = re.exec(src))) {
+    if (m.index > last) out.push(src.slice(last, m.index));
+    if (m[1] ?? m[2]) out.push(h("b", {}, ...markdown(m[1] ?? m[2])));
+    else if (m[3] ?? m[4]) out.push(h("i", {}, ...markdown(m[3] ?? m[4])));
+    else if (m[5]) out.push(h("code", { class: "sui-code", text: m[5] }));
+    else if (m[6]) out.push(h("s", {}, ...markdown(m[6])));
+    else out.push(h("a", { class: "sui-link", href: /^https?:/.test(m[8]) ? m[8] : "#", target: "_blank", rel: "noopener" }, ...markdown(m[7])));
+    last = re.lastIndex;
+  }
+  if (last < src.length) out.push(src.slice(last));
+  return out;
+}
+const PATH_METHODS = new Set(["move", "addLine", "addLines", "addQuadCurve", "addCurve", "addArc", "addRect", "addRects", "addEllipse", "addRoundedRect", "closeSubpath", "addPath"]);
+function newPath() { const p = new SSym(["__path"]); p.cmds = []; return p; }
+/** CGRect values: our own __rect, or CGRect(x:y:width:height:) / CGRect(origin:size:) */
+function makeRect(x, y, w, hh) { const r = new SSym(["__rect"]); r.x = x; r.y = y; r.w = w; r.h = hh; return r; }
+function rectOf(v) {
+  if (v instanceof SSym && v.path[0] === "__rect") return v;
+  if (v instanceof SSym && v.path[0] === "CGRect" && v.args) {
+    const g = (l) => num(v.args.find((a) => a.label === l)?.v);
+    const o = v.args.find((a) => a.label === "origin")?.v, sz = v.args.find((a) => a.label === "size")?.v;
+    if (o || sz) { const po = ptOf(o) ?? [0, 0]; const sa = sz instanceof SSym && sz.args ? sz.args : []; return makeRect(po[0], po[1], num(sa.find((a) => a.label === "width")?.v) ?? 0, num(sa.find((a) => a.label === "height")?.v) ?? 0); }
+    return makeRect(g("x") ?? 0, g("y") ?? 0, g("width") ?? 0, g("height") ?? 0);
+  }
+  return null;
+}
+function ptOf(v) {
+  if (v instanceof SSym && v.path[0] === "CGPoint" && v.args) return [num(v.args.find((a) => a.label === "x")?.v) ?? 0, num(v.args.find((a) => a.label === "y")?.v) ?? 0];
+  if (v instanceof SSym && v.path[0] === "CGPoint" && v.path[1] === "zero") return [0, 0];
+  return null;
+}
+function point(x, y) { return new SSym(["CGPoint"], [{ label: "x", v: x }, { label: "y", v: y }]); }
+function rectMember(r, name) {
+  switch (name) {
+    case "minX": return r.x; case "midX": return r.x + r.w / 2; case "maxX": return r.x + r.w;
+    case "minY": return r.y; case "midY": return r.y + r.h / 2; case "maxY": return r.y + r.h;
+    case "width": return r.w; case "height": return r.h;
+    case "size": return geoSize(r.w, r.h);
+    case "origin": return point(r.x, r.y);
+    case "insetBy": return new SBuiltin(name, (args) => { const dx = num(args.find((a) => a.label === "dx")?.v) ?? 0, dy = num(args.find((a) => a.label === "dy")?.v) ?? 0; return makeRect(r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy); });
+  }
+  return 0;
+}
+/** SVG path data from recorded Path commands (SwiftUI's y axis points down, like SVG's). */
+function pathD(cmds) {
+  const out = [];
+  let cur = null, start = null;
+  const P = (v) => ptOf(v) ?? [0, 0];
+  const A = (args, l) => args.find((a) => a.label === l)?.v;
+  const f = (n) => Math.round(n * 100) / 100;
+  for (const [name, args] of cmds) {
+    switch (name) {
+      case "move": { const [x, y] = P(A(args, "to")); out.push(`M${f(x)} ${f(y)}`); cur = start = [x, y]; break; }
+      case "addLine": { const [x, y] = P(A(args, "to")); out.push(`${cur ? "L" : "M"}${f(x)} ${f(y)}`); if (!cur) start = [x, y]; cur = [x, y]; break; }
+      case "addLines": { const pts = (A(args, null) ?? args[0]?.v)?.items ?? []; pts.forEach((pt, i) => { const [x, y] = P(pt); out.push(`${i === 0 ? "M" : "L"}${f(x)} ${f(y)}`); if (i === 0) start = [x, y]; cur = [x, y]; }); break; }
+      case "addQuadCurve": { const [x, y] = P(A(args, "to")), [cx, cy] = P(A(args, "control")); out.push(`Q${f(cx)} ${f(cy)} ${f(x)} ${f(y)}`); cur = [x, y]; break; }
+      case "addCurve": { const [x, y] = P(A(args, "to")), [ax, ay] = P(A(args, "control1")), [bx, by] = P(A(args, "control2")); out.push(`C${f(ax)} ${f(ay)} ${f(bx)} ${f(by)} ${f(x)} ${f(y)}`); cur = [x, y]; break; }
+      case "addArc": {
+        const [cx, cy] = P(A(args, "center")), r = num(A(args, "radius")) ?? 0;
+        const a0 = angleDeg(A(args, "startAngle")), a1 = angleDeg(A(args, "endAngle"));
+        const cw = A(args, "clockwise") === true;
+        // SwiftUI's "clockwise" is in flipped coordinates: on screen, clockwise: false sweeps clockwise
+        let sweep = cw ? a0 - a1 : a1 - a0;
+        sweep = ((sweep % 360) + 360) % 360;
+        if (sweep === 0 && a0 !== a1) sweep = 360;
+        const pt = (deg) => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)];
+        const [sx, sy] = pt(a0);
+        out.push(`${cur ? "L" : "M"}${f(sx)} ${f(sy)}`);
+        if (!cur) start = [sx, sy];
+        const dir = cw ? -1 : 1, flag = cw ? 0 : 1;
+        let done = 0, at = a0;
+        while (done < sweep) { const step = Math.min(180, sweep - done); at += dir * step; done += step; const [ex, ey] = pt(at); out.push(`A${f(r)} ${f(r)} 0 0 ${flag} ${f(ex)} ${f(ey)}`); }
+        cur = pt(a0 + dir * sweep);
+        break;
+      }
+      case "addRect": case "addRects": {
+        const rs = name === "addRects" ? (args[0]?.v?.items ?? []) : [args[0]?.v];
+        for (const rv of rs) { const r = rectOf(rv); if (r) { out.push(`M${f(r.x)} ${f(r.y)}h${f(r.w)}v${f(r.h)}h${f(-r.w)}Z`); cur = start = [r.x, r.y]; } }
+        break;
+      }
+      case "addEllipse": { const r = rectOf(A(args, "in")); if (r) { const rx = r.w / 2, ry = r.h / 2, cx = r.x + rx; out.push(`M${f(cx)} ${f(r.y)}A${f(rx)} ${f(ry)} 0 1 1 ${f(cx)} ${f(r.y + r.h)}A${f(rx)} ${f(ry)} 0 1 1 ${f(cx)} ${f(r.y)}Z`); cur = start = [cx, r.y]; } break; }
+      case "addRoundedRect": {
+        const r = rectOf(A(args, "in"));
+        if (!r) break;
+        const cs = A(args, "cornerSize");
+        let k = num(A(args, "cornerRadius")) ?? (cs instanceof SSym && cs.args ? num(cs.args.find((a) => a.label === "width")?.v) : null) ?? 0;
+        k = Math.min(k, r.w / 2, r.h / 2);
+        out.push(`M${f(r.x + k)} ${f(r.y)}H${f(r.x + r.w - k)}A${f(k)} ${f(k)} 0 0 1 ${f(r.x + r.w)} ${f(r.y + k)}V${f(r.y + r.h - k)}A${f(k)} ${f(k)} 0 0 1 ${f(r.x + r.w - k)} ${f(r.y + r.h)}H${f(r.x + k)}A${f(k)} ${f(k)} 0 0 1 ${f(r.x)} ${f(r.y + r.h - k)}V${f(r.y + k)}A${f(k)} ${f(k)} 0 0 1 ${f(r.x + k)} ${f(r.y)}Z`);
+        cur = start = [r.x + k, r.y];
+        break;
+      }
+      case "addPath": { const q = args[0]?.v; if (q?.cmds) out.push(pathD(q.cmds)); break; }
+      case "closeSubpath": out.push("Z"); cur = start; break;
+    }
+  }
+  return out.join("");
+}
+/** .fill / .stroke on a Path or custom Shape. A gradient fill becomes an SVG gradient. */
+function paintPath(el, live, paint, stroke) {
+  const pe = el.__svgPath, svg = pe.ownerSVGElement;
+  let col = colorOf(paint, live);
+  if (!col && paint instanceof SView && /Gradient$/.test(paint.kind)) {
+    const id = "g" + Math.random().toString(36).slice(2, 9);
+    const svgNS = "http://www.w3.org/2000/svg";
+    const radial = paint.kind !== "LinearGradient";
+    const g = document.createElementNS(svgNS, radial ? "radialGradient" : "linearGradient");
+    g.setAttribute("id", id);
+    if (!radial) {
+      const pts = { top: [0.5, 0], bottom: [0.5, 1], leading: [0, 0.5], trailing: [1, 0.5], topLeading: [0, 0], topTrailing: [1, 0], bottomLeading: [0, 1], bottomTrailing: [1, 1], center: [0.5, 0.5] };
+      const s0 = pts[symName(arg(paint, "startPoint"))] ?? [0.5, 0], s1 = pts[symName(arg(paint, "endPoint"))] ?? [0.5, 1];
+      g.setAttribute("x1", s0[0]); g.setAttribute("y1", s0[1]); g.setAttribute("x2", s1[0]); g.setAttribute("y2", s1[1]);
+    }
+    const cs = listOf(arg(paint, "colors"), live).map((c) => colorOf(c, live) ?? "transparent");
+    cs.forEach((c, i) => { const st = document.createElementNS(svgNS, "stop"); st.setAttribute("offset", String(cs.length > 1 ? i / (cs.length - 1) : 0)); st.setAttribute("stop-color", c); g.append(st); });
+    const defs = document.createElementNS(svgNS, "defs"); defs.append(g); svg.prepend(defs);
+    col = `url(#${id})`;
+  }
+  col ??= "currentColor";
+  if (!stroke) { pe.setAttribute("fill", col); return; }
+  pe.setAttribute("fill", "none");
+  pe.setAttribute("stroke", col);
+  pe.setAttribute("stroke-width", String(stroke.lw ?? 1));
+  if (stroke.cap) pe.setAttribute("stroke-linecap", { round: "round", square: "square", butt: "butt" }[stroke.cap] ?? "butt");
+  if (stroke.join) pe.setAttribute("stroke-linejoin", { round: "round", bevel: "bevel", miter: "miter" }[stroke.join] ?? "miter");
+  if (stroke.dash?.length && !pe.getAttribute("pathLength")) pe.setAttribute("stroke-dasharray", stroke.dash.join(" "));
+}
 function num(v) {
   if (v === undefined || v === null || v === NIL) return null;
   if (v instanceof SOpt) return num(v.v);
@@ -1807,8 +2185,9 @@ function colorOf(v, live) {
       return c;
     }
     if (last === "tint") return "var(--tint)";
-    const mat = { ultraThinMaterial: 0.06, thinMaterial: 0.1, regularMaterial: 0.14, thickMaterial: 0.2, ultraThickMaterial: 0.26, bar: 0.14 }[last];
-    if (mat) return `color-mix(in srgb, var(--label) ${Math.round(mat * 100)}%, transparent)`;
+    // materials: the page colour, translucent (frosted white in light mode, smoky in dark)
+    const mat = { ultraThinMaterial: 0.4, thinMaterial: 0.55, regularMaterial: 0.7, thickMaterial: 0.82, ultraThickMaterial: 0.9, bar: 0.8 }[last];
+    if (mat) return `color-mix(in srgb, var(--bg-cell) ${Math.round(mat * 100)}%, transparent)`;
     return null;
   }
   if (v instanceof SView && /Gradient$/.test(v.kind)) return null;

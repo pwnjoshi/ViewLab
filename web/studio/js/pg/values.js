@@ -65,6 +65,9 @@ export class SSym {
     /** @type {number | undefined} a Date's time */ this.t = undefined;
     /** @type {number | undefined} */ this.w = undefined;
     /** @type {number | undefined} */ this.h = undefined;
+    /** @type {number | undefined} a CGRect origin (with w and h) */ this.x = undefined;
+    /** @type {number | undefined} */ this.y = undefined;
+    /** @type {any[][] | undefined} a Path's drawing commands */ this.cmds = undefined;
     /** @type {number | undefined} a GeometryProxy's top safe-area inset */ this.top = undefined;
   }
 }

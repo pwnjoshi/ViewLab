@@ -588,3 +588,96 @@ struct ContentView: View {
   expect(out.text).toMatch(/Head A[\s\S]*Head B/i);
   expect(errors).toEqual([]);
 });
+
+test("live app: Color.x.frame in a ZStack, round Circle in a wide frame, dashed and trimmed strokes, custom Shape and Path, Grid columns, ViewThatFits, overlay(alignment:), safeAreaInset, Text + Text, markdown links, Status?.none, URL!, Int.formatted, truncationMode", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  test.skip((await page.request.get("/studio/js/swiftui/live.js")).status() !== 200, "needs the unbundled studio modules");
+  const out = await page.evaluate(async () => {
+    const { LiveSwiftUI } = await import("/studio/js/swiftui/live.js");
+    const host = document.createElement("div"); host.style.cssText = "position:fixed;inset:0;z-index:99999"; document.body.append(host);
+    const live = new LiveSwiftUI(host, { maxScale: 1 });
+    const r = live.load(`import SwiftUI
+enum Status: String, CaseIterable { case todo, done }
+struct Triangle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+struct ContentView: View {
+    @State private var filter: Status? = Status?.none
+    let site = URL(string: "https://example.com")!
+    var body: some View {
+        ScrollView {
+            VStack {
+                ZStack(alignment: .bottomTrailing) { Color.gray.frame(width: 200, height: 120); Text("corner") }
+                Circle().fill(.orange).frame(width: 120, height: 200)
+                RoundedRectangle(cornerRadius: 8).stroke(.green, style: StrokeStyle(lineWidth: 4, dash: [6, 4])).frame(width: 80, height: 40)
+                Circle().trim(from: 0, to: 0.5).stroke(.purple, lineWidth: 6).frame(width: 50, height: 50)
+                Triangle().fill(.blue).frame(width: 60, height: 50)
+                Path { p in p.move(to: CGPoint(x: 0, y: 0)); p.addLine(to: CGPoint(x: 40, y: 40)) }.stroke(.red, lineWidth: 2).frame(width: 40, height: 40)
+                Grid(alignment: .leading) {
+                    GridRow { Text("Name"); Text("Age") }
+                    GridRow { Text("Annabelle"); Text("31") }
+                }
+                ViewThatFits { Text("A very long line that cannot possibly fit in eighty points"); Text("Short") }.frame(width: 80)
+                Image(systemName: "bell").overlay(alignment: .topTrailing) { Circle().fill(.red).frame(width: 8, height: 8) }
+                Text("Hello ") + Text("World").bold()
+                Text("Visit [the site](https://example.com) **now**")
+                Text(verbatim: "**as typed**")
+                Text(filter == nil ? "no filter" : "filter")
+                Text(1234567.formatted())
+                Text("The quick brown fox jumps over the lazy dog").lineLimit(1).truncationMode(.middle).frame(width: 120)
+            }
+        }
+        .safeAreaInset(edge: .bottom) { Button("Checkout") {} }
+    }
+}`, { keepState: false });
+    await new Promise((res) => setTimeout(res, 400));
+    const box = (sel) => { const e = host.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height) }; };
+    const gray = [...host.querySelectorAll('[data-shape="Color"]')].find((e) => e.style.background.includes("142"));
+    const circle = host.querySelector('[data-shape="Circle"]');
+    const cells = [...host.querySelectorAll(".sui-tgrid > .sui-text")].map((e) => e.offsetLeft);
+    return {
+      ok: r.ok, err: r.error?.message, text: host.innerText,
+      gray: gray ? { w: gray.offsetWidth, h: gray.offsetHeight } : null, // layout size: the phone itself may be drawn scaled
+      circleClip: circle?.style.clipPath,
+      dashed: [...host.querySelectorAll('[data-shape="RoundedRectangle"]')].some((e) => e.style.borderStyle === "dashed" || e.style.border.includes("dashed")),
+      trimmed: [...host.querySelectorAll('[data-shape="Circle"]')].some((e) => !!e.dataset.trim),
+      paths: [...host.querySelectorAll(".sui-path path")].map((p) => p.getAttribute("d")),
+      gridCols: cells,
+      badge: !!host.querySelector(".sui-overlay [data-shape='Circle']"),
+      link: host.querySelector("a.sui-link")?.textContent,
+      bold: [...host.querySelectorAll(".sui-text b, .sui-textcat > .sui-text")].filter((b) => b.tagName === "B" || b.style.fontWeight === "700").map((b) => b.textContent),
+      checkout: box(".sui-inset-bar"),
+    };
+  });
+  expect(out.err).toBeUndefined();
+  expect(out.gray).toEqual({ w: 200, h: 120 });
+  expect(out.circleClip).toContain("circle");
+  expect(out.dashed).toBe(true);
+  expect(out.trimmed).toBe(true);
+  expect(out.paths.length).toBe(2);
+  expect(out.paths.every((d) => d && d.startsWith("M"))).toBe(true);
+  // Grid: "Name" and "Annabelle" share a left edge, "Age" and "31" share another
+  expect(out.gridCols[0]).toBe(out.gridCols[2]);
+  expect(out.gridCols[1]).toBe(out.gridCols[3]);
+  expect(out.text).toContain("Short");
+  expect(out.text).not.toContain("cannot possibly fit");
+  expect(out.badge).toBe(true);
+  expect(out.text).toContain("Hello World");
+  expect(out.link).toBe("the site");
+  expect(out.bold).toEqual(expect.arrayContaining(["World", "now"]));
+  expect(out.text).toContain("**as typed**");
+  expect(out.text).toContain("no filter");
+  expect(out.text).toContain("1,234,567");
+  expect(out.text).toMatch(/The q[^\n]*…[^\n]*dog/); // cut in the middle: start and end kept
+  expect(out.text).not.toContain("brown fox jumps");
+  expect(out.text).toContain("Checkout");
+  expect(errors).toEqual([]);
+});
