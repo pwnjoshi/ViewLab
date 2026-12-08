@@ -255,6 +255,49 @@ function morphShape(el, from, to, opts, redraw) {
  * @param {[string, Map<string, number>][]} chain  e.g. [["easeInOut", {duration:1}], ["repeatForever", {autoreverses: 1}]]
  * @returns {Timing}
  */
+/** SwiftUI's spring(response:dampingFraction:) as stiffness and damping, mass 1. */
+function fromResponse(response, dampingFraction) {
+  const w = (2 * Math.PI) / Math.max(response, 0.01);
+  return [w * w, 2 * dampingFraction * w];
+}
+/** SwiftUI's spring(duration:bounce:): duration is the response; bounce > 0 is under-damped, < 0 over-damped. */
+function fromDurationBounce(duration, bounce) {
+  const b = Math.max(-1, Math.min(bounce, 0.99));
+  return fromResponse(duration, b >= 0 ? 1 - b : 1 / (1 + b));
+}
+
+/** @type {Map<string, {easing: string, duration: number}>} */
+const springCache = new Map();
+/**
+ * A damped spring moving from 0 to 1, solved step by step (so under-, critically and over-damped springs all
+ * work), and sampled into a CSS linear() easing. Its values may pass 1: the view overshoots and settles back,
+ * as on a phone. The duration is the time until it comes to rest.
+ * @returns {{easing: string, duration: number}}
+ */
+export function springTiming(stiffness, damping, mass = 1, initialVelocity = 0) {
+  const id = [stiffness, damping, mass, initialVelocity].map((n) => n.toFixed(4)).join();
+  const hit = springCache.get(id);
+  if (hit) return hit;
+  const dt = 1 / 1000;
+  let x = 0, v = initialVelocity, time = 0, still = 0, n = 0;
+  const xs = [0];
+  while (time < 10) {
+    const a = (-stiffness * (x - 1) - damping * v) / mass;
+    v += a * dt; x += v * dt; time += dt; n++;
+    if (n % 4 === 0) xs.push(x); // a sample every 4ms
+    still = Math.abs(x - 1) < 0.001 && Math.abs(v) < 0.01 ? still + dt : 0;
+    if (still > 0.05) break; // at rest for 50ms
+  }
+  xs[xs.length - 1] = 1;
+  // keep the curve to about 100 stops: enough for a smooth bounce
+  const step = Math.max(1, Math.ceil(xs.length / 100));
+  const pts = xs.filter((_, i) => i % step === 0 || i === xs.length - 1);
+  const out = { easing: `linear(${pts.map((p) => +p.toFixed(4)).join(", ")})`, duration: Math.max(1, time * 1000) };
+  if (springCache.size > 100) springCache.clear();
+  springCache.set(id, out);
+  return out;
+}
+
 export function timingOf(chain) {
   const t = { ...DEFAULT_TIMING };
   let speed = 1;
@@ -265,14 +308,24 @@ export function timingOf(chain) {
       case "easeIn": t.easing = "cubic-bezier(.42,0,1,1)"; t.duration = (dur ?? 0.35) * 1000; break;
       case "easeOut": t.easing = "cubic-bezier(0,0,.58,1)"; t.duration = (dur ?? 0.35) * 1000; break;
       case "easeInOut": t.easing = "cubic-bezier(.42,0,.58,1)"; t.duration = (dur ?? 0.35) * 1000; break;
-      case "default": case "smooth": t.easing = DEFAULT_TIMING.easing; t.duration = (dur ?? 0.4) * 1000; break;
-      case "snappy": t.easing = "cubic-bezier(.2,.9,.25,1.05)"; t.duration = (dur ?? 0.3) * 1000; break;
-      case "bouncy": t.easing = "cubic-bezier(.34,1.56,.64,1)"; t.duration = (dur ?? 0.5) * 1000; break;
-      case "spring": case "interactiveSpring": case "interpolatingSpring": {
-        const resp = a.get("response") ?? dur ?? (name === "interactiveSpring" ? 0.15 : 0.5);
-        const damp = a.get("dampingFraction") ?? (a.has("bounce") ? 1 - (a.get("bounce") ?? 0) : name === "interpolatingSpring" ? 0.5 : 0.85);
-        t.duration = resp * 1000 * (damp < 0.6 ? 1.6 : 1.2);
-        t.easing = damp < 0.6 ? "cubic-bezier(.34,1.7,.64,1)" : damp < 0.9 ? "cubic-bezier(.34,1.3,.64,1)" : DEFAULT_TIMING.easing;
+      // springs: SwiftUI's presets and parameters, solved as a real damped spring (see springTiming)
+      case "default": case "smooth": case "snappy": case "bouncy": {
+        const bounce = { default: 0, smooth: 0, snappy: 0.15, bouncy: 0.3 }[name] + (a.get("extraBounce") ?? 0);
+        Object.assign(t, springTiming(...fromDurationBounce(dur ?? 0.5, bounce)));
+        break;
+      }
+      case "spring": case "interactiveSpring": {
+        const inter = name === "interactiveSpring";
+        let k, c;
+        if (a.has("response") || a.has("dampingFraction") || inter) [k, c] = fromResponse(a.get("response") ?? (inter ? 0.15 : 0.55), a.get("dampingFraction") ?? (inter ? 0.86 : 0.825));
+        else [k, c] = fromDurationBounce(dur ?? 0.5, a.get("bounce") ?? 0);
+        Object.assign(t, springTiming(k, c));
+        break;
+      }
+      case "interpolatingSpring": {
+        const m = a.get("mass") ?? 1;
+        if (a.has("stiffness")) Object.assign(t, springTiming(a.get("stiffness") ?? 170, a.get("damping") ?? 15, m, a.get("initialVelocity") ?? 0));
+        else Object.assign(t, springTiming(...fromDurationBounce(dur ?? 0.5, a.get("bounce") ?? 0)));
         break;
       }
       case "delay": t.delay = (a.get("_0") ?? 0) * 1000; break;
