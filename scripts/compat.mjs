@@ -161,7 +161,7 @@ async function runCase(c) {
     } catch (e) { failures.push(String(e?.message ?? e)); }
   }
   if (live.error) failures.push(`runtime error: ${live.error.message}`);
-  return { id: c.id, error: null, failures, unsupported: status.unsupported ?? [] };
+  return { id: c.id, error: null, failures, unsupported: status.unsupported ?? [], shown: failures.length ? norm(app.innerText).slice(0, 160) : "" };
 }
 
 const results = [];
@@ -170,7 +170,8 @@ for (const c of cases) {
   try { r = await page.evaluate(runCase, c); } catch (e) { r = { id: c.id, error: String(e?.message ?? e).split("\n")[0], failures: ["the case crashed"], unsupported: [] }; }
   const pass = !r.failures.length;
   results.push({ ...r, area: c.area, title: c.title, pass });
-  console.log(`${pass ? "PASS" : "FAIL"}  ${c.id.padEnd(22)} ${pass ? "" : r.failures.join("; ")}${r.error ? ` [${r.error}]` : ""}`);
+  console.log(`${pass ? "PASS" : "FAIL"}  ${c.id.padEnd(22)} ${pass ? "" : r.failures.join("; ")}${r.error ? ` [${r.error}]` : ""}${process.env.SHOW && r.shown ? `
+      screen: ${r.shown}` : ""}`);
 }
 await browser.close();
 stop();

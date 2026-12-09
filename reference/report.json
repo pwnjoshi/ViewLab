@@ -1,13 +1,14 @@
 {
-  "date": "2026-12-08",
-  "passed": 192,
-  "total": 192,
+  "date": "2026-12-09",
+  "passed": 234,
+  "total": 234,
   "results": [
     {
       "id": "text-basic",
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Text and string interpolation",
       "pass": true
@@ -17,6 +18,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Number formatting with specifier",
       "pass": true
@@ -26,6 +28,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": ".textCase(.uppercase)",
       "pass": true
@@ -35,6 +38,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Dynamic Type styles: .largeTitle is about twice .body",
       "pass": true
@@ -44,6 +48,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Text + Text",
       "pass": true
@@ -53,6 +58,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Markdown in a string literal",
       "pass": true
@@ -62,6 +68,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Text(verbatim:) keeps the asterisks",
       "pass": true
@@ -71,6 +78,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Label shows its title",
       "pass": true
@@ -80,6 +88,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "VStack puts views top to bottom",
       "pass": true
@@ -89,6 +98,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "HStack puts views left to right",
       "pass": true
@@ -98,6 +108,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "VStack(spacing: 30) leaves exactly 30 points",
       "pass": true
@@ -107,6 +118,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "HStack(spacing: 12)",
       "pass": true
@@ -116,6 +128,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": ".frame(width:height:) sets the size",
       "pass": true
@@ -125,6 +138,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": ".padding(10) adds 10 points on each side",
       "pass": true
@@ -134,6 +148,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "Spacer pushes views to the edges",
       "pass": true
@@ -143,6 +158,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "ZStack layers views on top of each other",
       "pass": true
@@ -152,6 +168,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "GeometryReader reports the size it is given",
       "pass": true
@@ -161,6 +178,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "LazyVGrid with three columns",
       "pass": true
@@ -170,6 +188,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "Grid rows and columns line up",
       "pass": true
@@ -179,6 +198,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "Horizontal ScrollView keeps one row",
       "pass": true
@@ -188,6 +208,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "ViewThatFits picks the one that fits",
       "pass": true
@@ -197,6 +218,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": ".position places a view's centre",
       "pass": true
@@ -206,6 +228,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": ".clipped() cuts off what spills over",
       "pass": true
@@ -215,6 +238,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "List with ForEach shows every row in order",
       "pass": true
@@ -224,6 +248,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "Sections with headers",
       "pass": true
@@ -233,6 +258,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "Identifiable model in a List",
       "pass": true
@@ -242,6 +268,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "onDelete is accepted",
       "pass": true
@@ -251,6 +278,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "swipeActions on a row",
       "pass": true
@@ -260,6 +288,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": ".searchable shows a search field that filters",
       "pass": true
@@ -269,6 +298,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": ".refreshable is accepted",
       "pass": true
@@ -278,6 +308,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "navigationTitle shows in the bar",
       "pass": true
@@ -287,6 +318,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "NavigationLink pushes its destination",
       "pass": true
@@ -296,6 +328,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "NavigationStack(path:) with navigationDestination(for:)",
       "pass": true
@@ -305,6 +338,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "TabView shows its tab labels",
       "pass": true
@@ -314,6 +348,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "sheet(isPresented:) presents its content",
       "pass": true
@@ -323,6 +358,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "alert shows its title and message",
       "pass": true
@@ -332,6 +368,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "confirmationDialog shows its buttons",
       "pass": true
@@ -341,6 +378,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "presentationDetents on a sheet",
       "pass": true
@@ -350,6 +388,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Button action changes @State",
       "pass": true
@@ -359,6 +398,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Toggle flips a Bool",
       "pass": true
@@ -368,6 +408,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "TextField writes to its binding",
       "pass": true
@@ -377,6 +418,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Stepper shows its label",
       "pass": true
@@ -386,6 +428,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Segmented Picker shows every option",
       "pass": true
@@ -395,6 +438,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Slider with a value label",
       "pass": true
@@ -404,6 +448,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "ProgressView with a label",
       "pass": true
@@ -413,6 +458,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "DatePicker shows its label",
       "pass": true
@@ -422,6 +468,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Menu shows its label",
       "pass": true
@@ -431,6 +478,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "DisclosureGroup opens on tap",
       "pass": true
@@ -440,6 +488,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Binding lets a child change the parent's state",
       "pass": true
@@ -449,6 +498,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Observable model",
       "pass": true
@@ -458,6 +508,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "ObservableObject with @Published and @StateObject",
       "pass": true
@@ -467,6 +518,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Environment with an @Observable model",
       "pass": true
@@ -476,6 +528,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@AppStorage gives a default value",
       "pass": true
@@ -485,6 +538,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "onChange runs when a value changes",
       "pass": true
@@ -494,6 +548,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": ".task with async/await",
       "pass": true
@@ -503,6 +558,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "Rectangle fills its frame",
       "pass": true
@@ -512,6 +568,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "overlay draws on top, background behind",
       "pass": true
@@ -521,6 +578,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "A custom Shape draws its path",
       "pass": true
@@ -530,6 +588,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "onTapGesture runs on tap",
       "pass": true
@@ -539,6 +598,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "DragGesture reports the translation and ends",
       "pass": true
@@ -548,6 +608,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "@GestureState follows the drag and resets when it ends",
       "pass": true
@@ -557,6 +618,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Shapes & style",
       "title": "Swift Charts BarMark",
       "pass": true
@@ -566,6 +628,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "enum with associated values and switch",
       "pass": true
@@ -575,6 +638,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "protocol with a default implementation",
       "pass": true
@@ -584,6 +648,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "generic function",
       "pass": true
@@ -593,6 +658,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "map, filter and reduce",
       "pass": true
@@ -602,6 +668,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "Codable decodes JSON",
       "pass": true
@@ -611,6 +678,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "extension on a standard type",
       "pass": true
@@ -620,6 +688,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "optional binding with if let and guard",
       "pass": true
@@ -629,6 +698,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "mutating method on a struct",
       "pass": true
@@ -638,6 +708,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "HStack(alignment: .top) lines up top edges",
       "pass": true
@@ -647,6 +718,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "VStack(alignment: .leading) lines up leading edges",
       "pass": true
@@ -656,6 +728,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "frame(alignment: .bottomTrailing) places the content",
       "pass": true
@@ -665,6 +738,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "ZStack(alignment: .topLeading)",
       "pass": true
@@ -674,6 +748,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "overlay(alignment: .bottomTrailing) pins to the corner",
       "pass": true
@@ -683,6 +758,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": ".padding(.leading, 30) pads one edge",
       "pass": true
@@ -692,6 +768,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "aspectRatio(2, contentMode: .fit) in a 100-wide frame",
       "pass": true
@@ -701,6 +778,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "GeometryReader shares an HStack with a fixed view",
       "pass": true
@@ -710,6 +788,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "GridItem(.adaptive(minimum: 100)) fits three in 330 points",
       "pass": true
@@ -719,6 +798,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "VStack(spacing: 0) puts views edge to edge",
       "pass": true
@@ -728,6 +808,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "frame(maxWidth: .infinity) fills the width it is offered",
       "pass": true
@@ -737,6 +818,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "NavigationLink(value:) with navigationDestination(for:)",
       "pass": true
@@ -746,6 +828,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "pushing onto a NavigationStack path in code",
       "pass": true
@@ -755,6 +838,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "tapping a tab shows its screen",
       "pass": true
@@ -764,6 +848,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "a toolbar button runs its action",
       "pass": true
@@ -773,6 +858,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "alert with a message and a destructive button",
       "pass": true
@@ -782,6 +868,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "@Environment(\\.dismiss) closes a sheet",
       "pass": true
@@ -791,6 +878,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "sheet(item:) shows the chosen item",
       "pass": true
@@ -800,6 +888,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "List Section with header and footer",
       "pass": true
@@ -809,6 +898,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Observable model shared with a child view",
       "pass": true
@@ -818,6 +908,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Binding lets a child change the parent's state",
       "pass": true
@@ -827,6 +918,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "environmentObject reaches a nested view",
       "pass": true
@@ -836,6 +928,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "onAppear sets state before you see it",
       "pass": true
@@ -845,6 +938,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "adding to an array adds a row",
       "pass": true
@@ -854,6 +948,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "segmented Picker changes the selection",
       "pass": true
@@ -863,6 +958,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Menu opens and its button runs",
       "pass": true
@@ -872,6 +968,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": ".disabled(true) stops a button",
       "pass": true
@@ -881,6 +978,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "TextField text appears elsewhere as you type",
       "pass": true
@@ -890,6 +988,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": ".textCase(.uppercase)",
       "pass": true
@@ -899,6 +998,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Text with a number format",
       "pass": true
@@ -908,6 +1008,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "Label shows its title",
       "pass": true
@@ -917,6 +1018,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "CaseIterable allCases",
       "pass": true
@@ -926,6 +1028,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "Dictionary(grouping:by:)",
       "pass": true
@@ -935,6 +1038,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "throwing and catching a custom error",
       "pass": true
@@ -944,6 +1048,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "defer runs last",
       "pass": true
@@ -953,6 +1058,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "class override with super",
       "pass": true
@@ -962,6 +1068,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a closure keeps its captured counter",
       "pass": true
@@ -971,6 +1078,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "generic with a Comparable constraint",
       "pass": true
@@ -980,6 +1088,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "async let runs two calls together",
       "pass": true
@@ -989,6 +1098,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "split, reversed and joined",
       "pass": true
@@ -998,6 +1108,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "two flexible views share an HStack equally",
       "pass": true
@@ -1007,6 +1118,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "layoutPriority gives one view its space first",
       "pass": true
@@ -1016,6 +1128,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": ".offset moves a view without moving its neighbours",
       "pass": true
@@ -1025,6 +1138,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "a ZStack is as big as its biggest child in each direction",
       "pass": true
@@ -1034,6 +1148,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "HStack(spacing: 12)",
       "pass": true
@@ -1043,6 +1158,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "frame(minWidth:minHeight:) grows a small view",
       "pass": true
@@ -1052,6 +1168,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "the outer frame wins over the inner frame's size",
       "pass": true
@@ -1061,6 +1178,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "two Spacers centre a view between them",
       "pass": true
@@ -1070,6 +1188,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "gridCellColumns spans columns",
       "pass": true
@@ -1079,6 +1198,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "GeometryReader under a fixed header gets the rest of the height",
       "pass": true
@@ -1088,6 +1208,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "a percent format",
       "pass": true
@@ -1097,6 +1218,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "a number format groups thousands",
       "pass": true
@@ -1106,6 +1228,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "a currency format",
       "pass": true
@@ -1115,6 +1238,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "String(format:) rounds like printf",
       "pass": true
@@ -1124,6 +1248,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": ".largeTitle is bigger than .caption",
       "pass": true
@@ -1133,6 +1258,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Text",
       "title": "nil-coalescing inside interpolation",
       "pass": true
@@ -1142,6 +1268,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "ForEach($items) edits each row's state",
       "pass": true
@@ -1151,6 +1278,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "ForEach over enumerated() numbers the rows",
       "pass": true
@@ -1160,6 +1288,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "DisclosureGroup shows its content when opened",
       "pass": true
@@ -1169,6 +1298,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "a sorted list shows rows in order",
       "pass": true
@@ -1178,6 +1308,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "navigationTitle shows in the bar",
       "pass": true
@@ -1187,6 +1318,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "confirmationDialog shows its actions",
       "pass": true
@@ -1196,6 +1328,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "fullScreenCover shows its content",
       "pass": true
@@ -1205,6 +1338,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "NavigationSplitView on iPhone starts at the sidebar",
       "pass": true
@@ -1214,6 +1348,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "TabView(selection:) switches tabs in code",
       "pass": true
@@ -1223,6 +1358,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "SecureField updates its binding",
       "pass": true
@@ -1232,6 +1368,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Toggle with .button style still toggles",
       "pass": true
@@ -1241,6 +1378,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Slider starts at its value",
       "pass": true
@@ -1250,6 +1388,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Button(role:) still runs its action",
       "pass": true
@@ -1259,6 +1398,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "onChange gets the old and new values",
       "pass": true
@@ -1268,6 +1408,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": ".task(id:) runs again when the id changes",
       "pass": true
@@ -1277,6 +1418,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Bindable makes bindings to an @Observable model",
       "pass": true
@@ -1286,6 +1428,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "a property observer runs on change",
       "pass": true
@@ -1295,6 +1438,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a generic Stack struct",
       "pass": true
@@ -1304,6 +1448,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "switch with associated values and where",
       "pass": true
@@ -1313,6 +1458,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "Set intersection",
       "pass": true
@@ -1322,6 +1468,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "map with a key path",
       "pass": true
@@ -1331,6 +1478,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "stride(from:to:by:)",
       "pass": true
@@ -1340,6 +1488,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "switch on a tuple with ranges",
       "pass": true
@@ -1349,6 +1498,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a Comparable struct sorts with sorted()",
       "pass": true
@@ -1358,6 +1508,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a custom subscript",
       "pass": true
@@ -1367,6 +1518,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "static counter and lazy property",
       "pass": true
@@ -1376,6 +1528,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a recursive function",
       "pass": true
@@ -1385,6 +1538,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "compactMap drops nils",
       "pass": true
@@ -1394,6 +1548,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "an inout parameter",
       "pass": true
@@ -1403,6 +1558,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "onDelete adds swipe to delete",
       "pass": true
@@ -1412,6 +1568,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "swipeActions show their buttons",
       "pass": true
@@ -1421,6 +1578,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": ".badge shows a count on a row",
       "pass": true
@@ -1430,6 +1588,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "LazyVStack with a pinned section header",
       "pass": true
@@ -1439,6 +1598,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Lists",
       "title": "ForEach over a struct array with id: \\.name",
       "pass": true
@@ -1448,6 +1608,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Stepper increments within its range",
       "pass": true
@@ -1457,6 +1618,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "a menu-style Picker shows its selection",
       "pass": true
@@ -1466,6 +1628,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "Link shows its title",
       "pass": true
@@ -1475,6 +1638,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "ProgressView with a label",
       "pass": true
@@ -1484,6 +1648,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "contextMenu is accepted",
       "pass": true
@@ -1493,6 +1658,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "@FocusState can be set from a button",
       "pass": true
@@ -1502,6 +1668,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Controls",
       "title": "ShareLink shows its label",
       "pass": true
@@ -1511,6 +1678,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "a custom EnvironmentValues key reaches a child",
       "pass": true
@@ -1520,6 +1688,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "a child's @State starts from its init",
       "pass": true
@@ -1529,6 +1698,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "appending to an @Observable model's array",
       "pass": true
@@ -1538,6 +1708,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Data flow",
       "title": "@Published change redraws an @ObservedObject view",
       "pass": true
@@ -1547,6 +1718,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "the back button returns to the list",
       "pass": true
@@ -1556,6 +1728,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "pushing twice and popping to root through the path",
       "pass": true
@@ -1565,6 +1738,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "toolbar items in the leading and trailing places",
       "pass": true
@@ -1574,6 +1748,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Navigation",
       "title": "an alert with a TextField",
       "pass": true
@@ -1583,6 +1758,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "ScrollViewReader is accepted with scrollTo",
       "pass": true
@@ -1592,6 +1768,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "safeAreaInset puts a bar below the content",
       "pass": true
@@ -1601,6 +1778,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "Spacer(minLength:) keeps a gap",
       "pass": true
@@ -1610,6 +1788,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Layout",
       "title": "fixedSize lets text go past a narrow frame",
       "pass": true
@@ -1619,6 +1798,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a protocol with an associated type",
       "pass": true
@@ -1628,6 +1808,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "an extension constrained with where",
       "pass": true
@@ -1637,6 +1818,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "an indirect enum evaluated recursively",
       "pass": true
@@ -1646,6 +1828,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "zip pairs two arrays",
       "pass": true
@@ -1655,6 +1838,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "reduce(into:) counts letters",
       "pass": true
@@ -1664,6 +1848,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "first(where:) and firstIndex(of:)",
       "pass": true
@@ -1673,6 +1858,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "a labelled break leaves the outer loop",
       "pass": true
@@ -1682,6 +1868,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "repeat-while runs at least once",
       "pass": true
@@ -1691,6 +1878,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "Optional map and flatMap",
       "pass": true
@@ -1700,6 +1888,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "String indices and prefix",
       "pass": true
@@ -1709,6 +1898,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "an @escaping closure stored and called later",
       "pass": true
@@ -1718,6 +1908,7 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "an actor's method awaited from a task",
       "pass": true
@@ -1727,8 +1918,429 @@
       "error": null,
       "failures": [],
       "unsupported": [],
+      "shown": "",
       "area": "Swift language",
       "title": "switch on a String with several patterns",
+      "pass": true
+    },
+    {
+      "id": "viewbuilder-param",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a view taking a @ViewBuilder content closure",
+      "pass": true
+    },
+    {
+      "id": "viewbuilder-func",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a @ViewBuilder function with if/else",
+      "pass": true
+    },
+    {
+      "id": "view-modifier",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a custom ViewModifier through .modifier",
+      "pass": true
+    },
+    {
+      "id": "view-extension-modifier",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a View extension wraps .modifier",
+      "pass": true
+    },
+    {
+      "id": "button-style-custom",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a custom ButtonStyle draws the label",
+      "pass": true
+    },
+    {
+      "id": "label-style",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "Label with .labelStyle(.titleOnly)",
+      "pass": true
+    },
+    {
+      "id": "group-box",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "GroupBox with a label",
+      "pass": true
+    },
+    {
+      "id": "labeled-content",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "LabeledContent puts its value on the right",
+      "pass": true
+    },
+    {
+      "id": "content-unavailable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "ContentUnavailableView shows title and description",
+      "pass": true
+    },
+    {
+      "id": "anyview-array",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "an array of AnyView in ForEach",
+      "pass": true
+    },
+    {
+      "id": "text-concat",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "Text + Text joins with styles",
+      "pass": true
+    },
+    {
+      "id": "text-markdown",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "a Markdown literal is rendered",
+      "pass": true
+    },
+    {
+      "id": "text-verbatim",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "Text(verbatim:) keeps the asterisks",
+      "pass": true
+    },
+    {
+      "id": "text-date-style",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "a Date formatted with .formatted(date:time:)",
+      "pass": true
+    },
+    {
+      "id": "text-linelimit",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "lineLimit(1) keeps text on one line",
+      "pass": true
+    },
+    {
+      "id": "text-interp-spec",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "interpolation with a format specifier",
+      "pass": true
+    },
+    {
+      "id": "attributed-string",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Text",
+      "title": "AttributedString shown by Text",
+      "pass": true
+    },
+    {
+      "id": "binding-computed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "State",
+      "title": "a Binding(get:set:) mapped onto state",
+      "pass": true
+    },
+    {
+      "id": "state-struct-mutate",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "State",
+      "title": "mutating a field of a @State struct",
+      "pass": true
+    },
+    {
+      "id": "state-dict",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "State",
+      "title": "a @State dictionary updated by key",
+      "pass": true
+    },
+    {
+      "id": "onchange-chain",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "State",
+      "title": "onChange updates another state",
+      "pass": true
+    },
+    {
+      "id": "observable-computed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "State",
+      "title": "an @Observable computed property redraws",
+      "pass": true
+    },
+    {
+      "id": "binding-child-toggle",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "State",
+      "title": "a child Toggle bound to the parent's state",
+      "pass": true
+    },
+    {
+      "id": "list-sections-foreach",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "Sections made by ForEach over a dictionary's keys",
+      "pass": true
+    },
+    {
+      "id": "list-onmove",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "onMove with EditButton is accepted",
+      "pass": true
+    },
+    {
+      "id": "searchable-filter",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "searchable filters a list",
+      "pass": true
+    },
+    {
+      "id": "list-empty-overlay",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "an overlay shown when a list is empty",
+      "pass": true
+    },
+    {
+      "id": "swift-generic-func",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a generic function with a Comparable constraint",
+      "pass": true
+    },
+    {
+      "id": "swift-protocol-default",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a protocol extension default and an override",
+      "pass": true
+    },
+    {
+      "id": "swift-enum-raw",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "an enum with raw values and init(rawValue:)",
+      "pass": true
+    },
+    {
+      "id": "swift-enum-computed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "an enum with a computed property and switch self",
+      "pass": true
+    },
+    {
+      "id": "swift-error-enum",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "do/catch with a specific error case",
+      "pass": true
+    },
+    {
+      "id": "swift-try-optional",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "try? turns an error into nil",
+      "pass": true
+    },
+    {
+      "id": "swift-struct-equatable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "synthesised Equatable and Hashable in a Set",
+      "pass": true
+    },
+    {
+      "id": "swift-sorted-keypath",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "sorted(by:) on a struct field and map(\\.name)",
+      "pass": true
+    },
+    {
+      "id": "swift-dictionary-grouping",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "Dictionary(grouping:by:) and mapValues",
+      "pass": true
+    },
+    {
+      "id": "swift-string-methods",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "split, uppercased, reversed and contains",
+      "pass": true
+    },
+    {
+      "id": "swift-closure-capture-counter",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a closure that captures and mutates a counter",
+      "pass": true
+    },
+    {
+      "id": "swift-class-inheritance",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "class inheritance with super.init and override",
+      "pass": true
+    },
+    {
+      "id": "swift-optional-chain",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "optional chaining through nested optionals",
+      "pass": true
+    },
+    {
+      "id": "swift-tuple-return",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a function returning a named tuple",
+      "pass": true
+    },
+    {
+      "id": "swift-static-counter",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a static stored property shared by instances",
       "pass": true
     }
   ]

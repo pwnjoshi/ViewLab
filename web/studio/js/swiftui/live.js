@@ -246,6 +246,7 @@ export class LiveSwiftUI {
             return f ? self.api.call(f.v) : undefined;
           });
           // State(initialValue:) / State(wrappedValue:) and friends, assigned to _name in an init: the starting value itself
+          case "AttributedString": return new SBuiltin(name, (args) => String(args[0]?.v ?? ""));
           case "State": case "StateObject": case "ObservedObject": return new SBuiltin(name, (args) => args[0]?.v);
           case "NavigationPath": return new SBuiltin(name, () => new SArray([]));
           case "CGFloat": return new SBuiltin(name, (args) => Number(args[0]?.v ?? 0));
@@ -386,7 +387,7 @@ export class LiveSwiftUI {
           const p = f.path, head = p[0];
           if (p.join(".") === "Binding" && !f.args) {
             const get = args.find((a) => a.label === "get")?.v, set = args.find((a) => a.label === "set")?.v;
-            return new SBox(() => self.api.call(get), (nv) => self.api.call(set, [nv]));
+            return new SBox(() => self.api.call(get), (nv) => { if (!self.exec(set, [nv])) self.showError(self.error); }); // a crash in set: stops the app and is shown
           }
           if ((p.join(".") === "Binding.constant" || (p.length === 1 && p[0] === "constant" && !f.base)) && !f.args) { const v = args[0]?.v; return new SBox(() => v, () => {}); }
           if (p.length === 1 && !f.args && !f.base && /^[A-Z]/.test(head) && !VALUE_TYPES.has(head)) {
@@ -546,6 +547,8 @@ export class LiveSwiftUI {
   /** A value from a builder → a flat list of views (groups, nil, arrays and ForEach-less optionals removed). */
   flat(v) {
     if (v === undefined || v === null || v === NIL) return [];
+    // a @ViewBuilder content property holds the closure it was given: its views are what it builds
+    if (v instanceof SFunc && !v.params?.length) return this.flat(this.builder(v));
     if (v instanceof SOpt) return this.flat(v.v);
     if (v instanceof SView && v.kind === "__group" && !v.mods.length) return v.items.flatMap((x) => this.flat(x));
     if (v instanceof SView && v.kind === "Group" && !v.mods.length) return this.flat(this.builder(arg(v, null, "closure")));
@@ -747,6 +750,14 @@ export class LiveSwiftUI {
       }
       case "HStack": case "LazyHStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "h", a("alignment"), a("spacing"));
       case "ZStack": return this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "z", a("alignment"), null);
+      case "AnyView": { const inner = this.flat(a(null, 0)); return inner.length === 1 ? this.view(inner[0], ctx) : this.stackOf(inner, ctx, "v"); }
+      case "GroupBox": {
+        // a rounded, filled box; its title (a string or a label: closure) above the content
+        const t = a(null, 0), lf = closure("label");
+        const title = typeof t === "string" ? [h("div", { class: "sui-text sui-groupbox-title", text: t })] : lf ? this.children(lf, ctx, "h") : [];
+        const body = this.stackOf(this.flat(this.builder(closure(null) ?? closure("content"))), ctx, "v", a("alignment") ?? new SSym(["leading"]));
+        return h("div", { class: "sui-groupbox sui-grow-w" }, title.length ? h("div", { class: "sui-groupbox-head" }, ...title) : null, body);
+      }
       case "ScrollViewReader": {
         // the content gets a proxy whose scrollTo(id) scrolls the view marked .id(id) into sight
         const proxy = new SSym(["__scrollProxy"]);
@@ -2905,6 +2916,23 @@ function dateFormat(d, a, b) {
   const dt = new Date(d.t);
   const n = (v) => (v instanceof SSym ? v.path[v.path.length - 1] : null);
   const da = n(a), tb = n(b);
+  // .formatted(.dateTime.year().month()): only the fields asked for, as Foundation's en_US style writes them
+  if (a instanceof SSym && a.path[0] === "dateTime") {
+    const parts = a.path.slice(1), o = /** @type {Intl.DateTimeFormatOptions} */ ({});
+    for (const p of parts) {
+      if (p === "year") o.year = "numeric"; else if (p === "month") o.month = "short"; else if (p === "day") o.day = "numeric";
+      else if (p === "weekday") o.weekday = "short"; else if (p === "hour") o.hour = "numeric"; else if (p === "minute") o.minute = "2-digit"; else if (p === "second") o.second = "2-digit";
+    }
+    return parts.length ? dt.toLocaleString("en-US", o) : dt.toLocaleString("en-US", { dateStyle: "short", timeStyle: "short" });
+  }
+  // .formatted(date: .abbreviated, time: .shortened) and friends
+  const DS = { numeric: "short", abbreviated: "medium", long: "long", complete: "full" }, TS = { shortened: "short", standard: "medium", complete: "long" };
+  if (DS[da] || TS[tb] || (da === "omitted" && TS[tb]) || (tb === "omitted" && DS[da])) {
+    const o = /** @type {Intl.DateTimeFormatOptions} */ ({});
+    if (DS[da]) o.dateStyle = /** @type {any} */ (DS[da]);
+    if (TS[tb]) o.timeStyle = /** @type {any} */ (TS[tb]);
+    return dt.toLocaleString("en-US", o);
+  }
   if (da === "time" || da === "shortened" && !b) return dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (da === "date") return dt.toLocaleDateString();
   if (da === "relative") return "now";

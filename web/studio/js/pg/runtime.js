@@ -276,7 +276,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   const PRIM = { Int: "bigint", Int64: "bigint", Int32: "bigint", Int16: "bigint", Int8: "bigint", UInt: "bigint", UInt8: "bigint", UInt32: "bigint", UInt64: "bigint",
     Double: "number", Float: "number", CGFloat: "number", Float64: "number", Float32: "number", String: "string", Character: "string", Substring: "string", Bool: "boolean" };
   const isLit = (e) => !!e && ((e.k === "num" && e.int) || ((e.k === "un" || e.k === "paren") && isLit(e.e)) ||
-    (e.k === "bin" && "+-*/%".includes(e.op) && isLit(e.l) && isLit(e.r)));
+    (e.k === "bin" && "+-*/%".includes(e.op) && isLit(e.l) && isLit(e.r)) || (e.k === "tern" && isLit(e.a) && isLit(e.b)));
   const isFloatLitExpr = (e) => !!e && (e.k === "num" || ((e.k === "un" || e.k === "paren") && isFloatLitExpr(e.e)) || (e.k === "bin" && isFloatLitExpr(e.l) && isFloatLitExpr(e.r)));
 
   function coerce(v, t, node, ctx = "specified type") {
