@@ -27,6 +27,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     mode: "interact",   // interact (default: use the app) | select (click views to edit them)
     inspTab: localStorage.getItem("webui.studio.inspTab") ?? "attributes",
     codeFile: null,
+    runError: /** @type {any} */ (null), // why the running app stopped, or null
   };
   const P = () => hist.project;
   st.closedGroups ??= new Set();
@@ -357,6 +358,9 @@ export function openEditor(app, project, { autorun = false } = {}) {
       onStatus: (s) => {
         if (!code) return;
         code.status(s.ok ? "app" : "apperr");
+        // the header counts an app that can't run, even when the open file itself is fine
+        const hadErr = !!st.runError; st.runError = s.ok ? null : s.error;
+        if (hadErr !== !!st.runError) drawIssues(code.diags);
         if (!s.ok) logLine("error", `Run: ${s.error.line ? `line ${s.error.line}: ` : ""}${s.error.message}`);
         // said once per new set, not on every redraw
         const miss = s.ok ? (s.unsupported ?? []).join(", ") : "";
@@ -430,8 +434,8 @@ export function openEditor(app, project, { autorun = false } = {}) {
     const files = generate(P());
     const names = Object.keys(files).filter((f) => f.endsWith(".swift"));
     const mine = fileKeyFor(st.screenId);
-    if (P().codeOnly && !files[st.codeFile]) st.codeFile = `${appDir()}/ContentView.swift`;
-    else if (!files[st.codeFile] || (screenOfFile(st.codeFile) && st.codeFile !== mine)) st.codeFile = mine;
+    if (P().codeOnly && files[st.codeFile] == null) st.codeFile = `${appDir()}/ContentView.swift`;
+    else if (files[st.codeFile] == null || (screenOfFile(st.codeFile) && st.codeFile !== mine)) st.codeFile = mine;
     const file = st.codeFile;
     const fileScreen = screenOfFile(file);
     const key = fileScreen ? null : ownKey(file);
@@ -766,7 +770,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
     clearTimeout(code.timer);
     const files = generate(P());
     const want = code.fileScreen ? fileKeyFor(code.fileScreen.id) : code.file;
-    if (!files[want] || want !== code.file || (code.fileScreen && !screenById(P(), code.fileScreen.id))) { st.codeFile = want; return buildCodeView(); }
+    if (files[want] == null || want !== code.file || (code.fileScreen && !screenById(P(), code.fileScreen.id))) { st.codeFile = want; return buildCodeView(); }
     code.fileScreen = screenOfFile(code.file);
     code.ed.setValue(files[code.file]);
     analyze(code.ed.value, false);
@@ -810,7 +814,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
   }
   function drawIssues(diags) {
     if (!code) return;
-    const errs = diags.filter((d) => d.severity === "error").length, warns = diags.filter((d) => d.severity === "warning").length, infos = diags.length - errs - warns;
+    const errs = diags.filter((d) => d.severity === "error").length + (st.runError ? 1 : 0), warns = diags.filter((d) => d.severity === "warning").length, infos = diags.filter((d) => d.severity !== "error" && d.severity !== "warning").length;
     const open = st.issuesOpen;
     const seg = h("div", { class: "segmented dbg-seg", role: "group", "aria-label": "Debug area" }, [["console", "Console"], ["issues", `Issues${diags.length ? ` (${diags.length})` : ""}`]].map(([k, l]) =>
       h("button", { "aria-pressed": String(st.consoleTab === k), text: l, onclick: (e) => { e.stopPropagation(); st.consoleTab = k; st.issuesOpen = true; drawIssues(code.diags); } })));
@@ -818,7 +822,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
       h("button", { class: "dbg-toggle", "aria-expanded": String(open), title: open ? "Hide the debug area" : "Show the debug area", onclick: () => { st.issuesOpen = !st.issuesOpen; drawIssues(code.diags); } },
         icon(open ? "chevron.down" : "chevron.right")),
       icon(errs ? "xmark.octagon" : warns ? "exclamationmark.triangle" : infos ? "info.circle" : "checkmark.circle"),
-      h("span", { class: "dbg-sum", text: !diags.length ? "No issues" : [errs && `${errs} error${errs > 1 ? "s" : ""}`, warns && `${warns} warning${warns > 1 ? "s" : ""}`, infos && `${infos} note${infos > 1 ? "s" : ""}`].filter(Boolean).join(", ") }),
+      h("span", { class: "dbg-sum", title: st.runError ? `The app can't run: ${st.runError.message}` : null, text: !diags.length && !st.runError ? "No issues" : [errs && `${errs} error${errs > 1 ? "s" : ""}`, warns && `${warns} warning${warns > 1 ? "s" : ""}`, infos && `${infos} note${infos > 1 ? "s" : ""}`].filter(Boolean).join(", ") }),
       h("span", { class: "grow" }), seg,
       h("button", { class: "btn btn-sm btn-ghost", title: "Build: check every file (Ctrl+B)", onclick: buildProject }, icon("hammer"), h("span", { class: "hide-sm", text: "Build" })),
       h("button", { class: "btn btn-icon btn-sm btn-ghost", title: "Clear the console", "aria-label": "Clear the console", onclick: () => { st.log = []; drawIssues(code.diags); } }, icon("trash")));

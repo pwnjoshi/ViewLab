@@ -838,14 +838,21 @@ struct ContentView: View {
         VStack {
             TextField("Name", text: $name).keyboardType(.default).textContentType(.name)
             Text("Hi").hoverEffect(.lift)
-            FancyNewView { Text("Inside") }
+            FancyNewMark { Text("Inside") }
         }
     }
 }`, { keepState: false });
     await new Promise((r) => setTimeout(r, 200));
-    return { unsupported: status?.unsupported ?? null, inside: host.textContent.includes("Inside") };
+    const unsupported = status?.unsupported ?? null, inside = host.textContent.includes("Inside");
+    // a view that is neither SwiftUI's nor defined anywhere (its file was emptied, say) is Xcode's error, not an empty box
+    const missing = live.load(`import SwiftUI
+struct ContentView: View {
+    var body: some View { List { RowLabel(title: "Photos") } }
+}`, { keepState: false });
+    return { unsupported, inside, missing: missing?.error?.message ?? null };
   });
-  expect(out.unsupported).toEqual(expect.arrayContaining([".hoverEffect", "FancyNewView"]));
+  expect(out.missing).toBe("Cannot find 'RowLabel' in scope");
+  expect(out.unsupported).toEqual(expect.arrayContaining([".hoverEffect", "FancyNewMark"]));
   expect(out.unsupported).not.toContain(".keyboardType");
   expect(out.unsupported).not.toContain(".textContentType");
   expect(out.inside).toBe(true); // an unknown container still shows what it holds

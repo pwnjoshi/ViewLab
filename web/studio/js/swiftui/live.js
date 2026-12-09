@@ -26,7 +26,9 @@ const KNOWN_UI = new Set(("AngularGradient AsyncImage Button Canvas Capsule Char
   "RoundedRectangle Scene ScrollView ScrollViewReader Section SecureField ShareLink Slider Spacer SpriteView Stepper Tab TabView Table TableColumn " +
   "Text TextEditor TextField TimelineView Toggle ToolbarItem ToolbarItemGroup UnevenRoundedRectangle VStack VideoPlayer ViewThatFits Window " +
   "WindowGroup ZStack Settings DocumentGroup AxisMarks AxisGridLine AxisTick AxisValueLabel StrokeStyle ContainerRelativeShape TupleView " +
-  "SignInWithAppleButton PhotosPicker ImageRenderer AnyView AnyShape Gradient Font Material Alert ConfirmationDialog").split(" "));
+  "SignInWithAppleButton PhotosPicker ImageRenderer AnyView AnyShape Gradient Font Material Alert ConfirmationDialog " +
+  "BarMark LineMark PointMark AreaMark RuleMark RectangleMark SectorMark RenameButton HelpLink MapUserLocationButton MapCompass MapScaleView " +
+  "MapPitchToggle Inspector SystemImage InlinePresentation TextFieldLink ToolbarTitleMenu ToolbarSpacer Rotation3DEffect").split(" "));
 const VALUE_TYPES = new Set(["Font", "Angle", "UUID", "Animation", "EdgeInsets", "CGSize", "CGPoint", "CGRect", "GridItem", "Locale",
   "URL", "Calendar", "Edge", "Alignment", "UnitPoint", "Gradient", "AnyTransition", "IndexSet", "ToolbarItemPlacement", "Visibility",
   "ColorScheme", "Axis", "Text.Case", "DateComponents", "TimeInterval", "PersistentIdentifier", "CharacterSet", "Measurement"]);
@@ -389,7 +391,8 @@ export class LiveSwiftUI {
           if ((p.join(".") === "Binding.constant" || (p.length === 1 && p[0] === "constant" && !f.base)) && !f.args) { const v = args[0]?.v; return new SBox(() => v, () => {}); }
           if (p.length === 1 && !f.args && !f.base && /^[A-Z]/.test(head) && !VALUE_TYPES.has(head)) {
             // a misspelt view (Buttosadsn) is an error, as in Xcode, not an empty box
-            if (!KNOWN_UI.has(head) && !/(Mark|Marks|Style|Shape|Gradient|Value|Label|Content|Item|Reader|Group|View|Button|Link|Picker|Field|Indicator)$/.test(head)) {
+            // (only Apple-shaped names (…Mark, …Style, …Shape, …Gradient) pass unknown; a missing RowLabel or ProfileView is an error)
+            if (!KNOWN_UI.has(head) && !/(Mark|Marks|Style|Shape|Gradient)$/.test(head)) {
               throw new SwiftError(`Cannot find '${head}' in scope`, node);
             }
             return mkView(head, args);
