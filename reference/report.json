@@ -1,7 +1,7 @@
 {
   "date": "2026-12-09",
-  "passed": 348,
-  "total": 348,
+  "passed": 387,
+  "total": 387,
   "results": [
     {
       "id": "text-basic",
@@ -3481,6 +3481,396 @@
       "shown": "",
       "area": "Swift language",
       "title": "merging dictionaries",
+      "pass": true
+    },
+    {
+      "id": "button-action-func",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "Button(\"Save\", action: save) with a method",
+      "pass": true
+    },
+    {
+      "id": "button-systemimage",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "Button(_:systemImage:action:)",
+      "pass": true
+    },
+    {
+      "id": "toggle-label-closure",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "Toggle(isOn:) { Label }",
+      "pass": true
+    },
+    {
+      "id": "label-title-icon",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "Label { Text } icon: { Image }",
+      "pass": true
+    },
+    {
+      "id": "navlink-value-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "NavigationLink(value:) { label }",
+      "pass": true
+    },
+    {
+      "id": "navlink-destination-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "NavigationLink { destination } label: { label }",
+      "pass": true
+    },
+    {
+      "id": "picker-label-closure",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "Picker(selection:) { options } label: { Text }",
+      "pass": true
+    },
+    {
+      "id": "textfield-prompt-axis",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "TextField with axis: .vertical",
+      "pass": true
+    },
+    {
+      "id": "textfield-number-format",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "TextField(value:format:) for an Int",
+      "pass": true
+    },
+    {
+      "id": "foreach-range-closed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "ForEach over 0..<n without id",
+      "pass": true
+    },
+    {
+      "id": "list-static-rows",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "List(0..<3) { } with an index",
+      "pass": true
+    },
+    {
+      "id": "image-systemname-variable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Initialisers",
+      "title": "Image(systemName:) from a variable",
+      "pass": true
+    },
+    {
+      "id": "list-edit-delete-button",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "deleting from a list with a row button",
+      "pass": true
+    },
+    {
+      "id": "list-insert-top",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "inserting at the top of a list",
+      "pass": true
+    },
+    {
+      "id": "list-row-tap-gesture",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "a row with onTapGesture selects it",
+      "pass": true
+    },
+    {
+      "id": "nav-title-display-mode",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "navigationBarTitleDisplayMode(.inline)",
+      "pass": true
+    },
+    {
+      "id": "nav-pop-dismiss",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "a pushed page pops itself with dismiss",
+      "pass": true
+    },
+    {
+      "id": "nav-toolbar-bottom",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "a bottom bar toolbar item",
+      "pass": true
+    },
+    {
+      "id": "list-section-footer",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "a Section with header and footer in a Form",
+      "pass": true
+    },
+    {
+      "id": "disclosure-expand",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "DisclosureGroup opens to show its content",
+      "pass": true
+    },
+    {
+      "id": "rounded-rect-stroke",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Shapes",
+      "title": "RoundedRectangle stroke in a frame",
+      "pass": true
+    },
+    {
+      "id": "capsule-fill",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Shapes",
+      "title": "Capsule fill with frame",
+      "pass": true
+    },
+    {
+      "id": "color-rgb",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Shapes",
+      "title": "Color(red:green:blue:) as a background",
+      "pass": true
+    },
+    {
+      "id": "gradient-background",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Shapes",
+      "title": "a LinearGradient behind text",
+      "pass": true
+    },
+    {
+      "id": "color-opacity-mix",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Shapes",
+      "title": "Color.opacity and .secondary style",
+      "pass": true
+    },
+    {
+      "id": "custom-shape-path",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Shapes",
+      "title": "a custom Shape with path(in:)",
+      "pass": true
+    },
+    {
+      "id": "swift-closure-trailing-multi",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a function with two trailing closures",
+      "pass": true
+    },
+    {
+      "id": "swift-default-args",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "default argument values and labels",
+      "pass": true
+    },
+    {
+      "id": "swift-variadic",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a variadic parameter",
+      "pass": true
+    },
+    {
+      "id": "swift-nested-func",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a nested function using an outer variable",
+      "pass": true
+    },
+    {
+      "id": "swift-higher-order-return",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a function returning a function",
+      "pass": true
+    },
+    {
+      "id": "swift-optional-binding-multi",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "if let with several bindings and a condition",
+      "pass": true
+    },
+    {
+      "id": "swift-nil-coalescing-chain",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "chained ?? with optionals",
+      "pass": true
+    },
+    {
+      "id": "swift-string-subscript-range",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "dropFirst/dropLast and String(…)",
+      "pass": true
+    },
+    {
+      "id": "swift-string-lines",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "components(separatedBy:) and count",
+      "pass": true
+    },
+    {
+      "id": "swift-int-conversions",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "Int(\"42\"), Double(\"x\"), String(255, radix: 16)",
+      "pass": true
+    },
+    {
+      "id": "swift-max-by-keypath",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "max(by:) on structs",
+      "pass": true
+    },
+    {
+      "id": "swift-enum-associated-equatable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "comparing enums with associated values",
+      "pass": true
+    },
+    {
+      "id": "swift-static-func-factory",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a static factory method",
       "pass": true
     }
   ]

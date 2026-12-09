@@ -1508,7 +1508,11 @@ export class LiveSwiftUI {
     select.onchange = () => choose(Number(select.value));
     // as iOS draws a menu picker: the chosen option and ⌃⌄, with the system menu under a tap
     const pick = h("span", { class: "sui-menu-pick" }, h("span", { class: "sui-menu-value", text: idx >= 0 ? opts[idx].el.textContent : "" }), icon("chevron.up.chevron.down", { size: 13, weight: 2.2 }), select);
-    return h("label", { class: "sui-control sui-grow-w" }, label && !ctx.labelsHidden ? h("span", { class: "sui-text grow", text: label }) : h("span", { class: "grow" }), pick);
+    // Picker(selection:) { … } label: { Text("Count") }: the label closure's views are the label
+    const labelFn = !label ? arg(v, "label") : undefined;
+    const labelEl = ctx.labelsHidden ? null : label ? h("span", { class: "sui-text grow", text: label })
+      : labelFn ? h("span", { class: "grow sui-picker-label" }, ...this.children(labelFn, ctx, "h")) : null;
+    return h("label", { class: "sui-control sui-grow-w" }, labelEl ?? h("span", { class: "grow" }), pick);
   }
 
   datePicker(v, ctx) {
