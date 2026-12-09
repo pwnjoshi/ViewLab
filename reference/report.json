@@ -1,7 +1,7 @@
 {
   "date": "2026-12-09",
-  "passed": 312,
-  "total": 312,
+  "passed": 348,
+  "total": 348,
   "results": [
     {
       "id": "text-basic",
@@ -3121,6 +3121,366 @@
       "shown": "",
       "area": "Swift language",
       "title": "a failable init? returns nil",
+      "pass": true
+    },
+    {
+      "id": "env-observable-model",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": ".environment(model) and @Environment(Model.self)",
+      "pass": true
+    },
+    {
+      "id": "env-bindable-local",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "@Bindable var inside body for an environment model",
+      "pass": true
+    },
+    {
+      "id": "viewmodel-stateobject",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "a view model with @StateObject and a method",
+      "pass": true
+    },
+    {
+      "id": "enum-tab-selection",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "a TabView driven by an enum selection",
+      "pass": true
+    },
+    {
+      "id": "enum-route-navigation",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "navigation with an enum route and a path",
+      "pass": true
+    },
+    {
+      "id": "async-task-load",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "a .task that awaits a loader and fills the list",
+      "pass": true
+    },
+    {
+      "id": "async-throwing-error",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "a throwing async load shows its error",
+      "pass": true
+    },
+    {
+      "id": "preview-macro-ignored",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "#Preview blocks don't change the app",
+      "pass": true
+    },
+    {
+      "id": "app-storage",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "App structure",
+      "title": "@AppStorage keeps a value",
+      "pass": true
+    },
+    {
+      "id": "slider-step-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "a Slider with step shows its value",
+      "pass": true
+    },
+    {
+      "id": "datepicker-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "DatePicker shows its label",
+      "pass": true
+    },
+    {
+      "id": "colorpicker",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "ColorPicker shows its label",
+      "pass": true
+    },
+    {
+      "id": "texteditor-binding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "TextEditor bound to a string",
+      "pass": true
+    },
+    {
+      "id": "menu-actions",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "a Menu's button runs",
+      "pass": true
+    },
+    {
+      "id": "toggle-style-button",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "Toggle with .toggleStyle(.button)",
+      "pass": true
+    },
+    {
+      "id": "gauge-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "Gauge with a label",
+      "pass": true
+    },
+    {
+      "id": "button-role-label",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "Button with a Label and a role",
+      "pass": true
+    },
+    {
+      "id": "button-image-only",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "a Button whose label is an Image with accessibilityLabel",
+      "pass": true
+    },
+    {
+      "id": "format-currency",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Formatting",
+      "title": "a Double formatted as currency",
+      "pass": true
+    },
+    {
+      "id": "format-percent",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Formatting",
+      "title": "a fraction formatted as a percent",
+      "pass": true
+    },
+    {
+      "id": "format-number-grouping",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Formatting",
+      "title": "a large Int with grouping",
+      "pass": true
+    },
+    {
+      "id": "format-precision",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Formatting",
+      "title": ".number.precision(.fractionLength(1))",
+      "pass": true
+    },
+    {
+      "id": "format-list",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Formatting",
+      "title": "a list formatted with .list(type: .and)",
+      "pass": true
+    },
+    {
+      "id": "format-measurement-duration",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Formatting",
+      "title": "Duration formatted as minutes and seconds",
+      "pass": true
+    },
+    {
+      "id": "swift-protocol-generic-constraint",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a generic function constrained to a protocol",
+      "pass": true
+    },
+    {
+      "id": "swift-some-return",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a function returning some Protocol",
+      "pass": true
+    },
+    {
+      "id": "swift-enum-caseiterable-allcases",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "CaseIterable allCases with rawValue strings",
+      "pass": true
+    },
+    {
+      "id": "swift-identifiable-extension",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "an enum made Identifiable with id: Self",
+      "pass": true
+    },
+    {
+      "id": "swift-mutating-enum",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a mutating method on an enum",
+      "pass": true
+    },
+    {
+      "id": "swift-computed-setter",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a computed property with a setter",
+      "pass": true
+    },
+    {
+      "id": "swift-property-observer-willset",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "willSet and didSet both run",
+      "pass": true
+    },
+    {
+      "id": "swift-deinit-optional-chain-call",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "calling a method through an optional",
+      "pass": true
+    },
+    {
+      "id": "swift-string-interp-expressions",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "expressions and ternaries inside interpolation",
+      "pass": true
+    },
+    {
+      "id": "swift-array-of-tuples-sort",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "sorting tuples by two keys",
+      "pass": true
+    },
+    {
+      "id": "swift-range-contains",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "ranges, contains and clamping",
+      "pass": true
+    },
+    {
+      "id": "swift-dictionary-default-merge",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "merging dictionaries",
       "pass": true
     }
   ]

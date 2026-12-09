@@ -371,6 +371,7 @@ export class LiveSwiftUI {
             if (f !== undefined) return f;
           }
           if (v.path[0] === "Date" && v.t !== undefined) return dateMember(v, name);
+          if (v.path[0] === "Duration" && v.path.length === 2 && name === "formatted") return new SBuiltin(name, (args) => durationText(v, args[0]?.v));
           if (v.path[0] === "__insets") return { top: v.top ?? 59, bottom: 34 }[name] ?? 0; // an iPhone with a Dynamic Island
           if (v.path[0] === "__geo" && name === "safeAreaInsets") { const ins = new SSym(["__insets"]); ins.top = v.top; return ins; }
           if (v.path[0] === "__geo") return name === "size" ? geoSize(v.w, v.h) : name === "width" ? v.w : name === "height" ? v.h : 0;
@@ -1342,7 +1343,7 @@ export class LiveSwiftUI {
 
   // ------------------------------------------------------------------ controls
   button(v, ctx) {
-    const action = arg(v, "action") ?? (typeof arg(v, null, 0) === "string" || arg(v, "systemImage") !== undefined ? arg(v, null, "closure") : arg(v, null, 1) instanceof SFunc ? arg(v, null, 0) : null);
+    const action = buttonAction(v);
     let labelEls;
     const title = arg(v, null, 0);
     if (v.kind === "EditButton") labelEls = [h("span", { text: "Edit" })];
@@ -1351,13 +1352,13 @@ export class LiveSwiftUI {
         ? [sfIcon(str(arg(v, "systemImage"), this), 20), ctx.inToolbar ? null : h("span", { text: str(title, this) })]
         : [arg(v, "systemImage") !== undefined ? sfIcon(str(arg(v, "systemImage"), this), 20) : null, h("span", { text: str(title, this) })];
     } else {
-      const lab = arg(v, "label") ?? (arg(v, "action") !== undefined ? arg(v, null, "closure") : null);
+      const lab = arg(v, "label") ?? (arg(v, "action") !== undefined || buttonAction(v) !== arg(v, null, "closure") ? arg(v, null, "closure") : null); // Button(action) { label }: the last closure is the label
       labelEls = lab ? this.children(lab, ctx, "h") : [h("span", { text: v.kind })];
     }
     const role = symName(arg(v, "role"));
     // a custom ButtonStyle: its makeBody(configuration:) draws the button; a tap still runs the action
     if (ctx.customStyle && !ctx.inToolbar && !ctx.list) {
-      const lab = arg(v, "label") ?? (arg(v, "action") !== undefined ? arg(v, null, "closure") : null);
+      const lab = arg(v, "label") ?? (arg(v, "action") !== undefined || buttonAction(v) !== arg(v, null, "closure") ? arg(v, null, "closure") : null); // Button(action) { label }: the last closure is the label
       const labelView = typeof title === "string" || title instanceof SSym
         ? (arg(v, "systemImage") !== undefined ? new SView("Label", [{ label: null, v: title }, { label: "systemImage", v: arg(v, "systemImage") }]) : new SView("Text", [{ label: null, v: title }]))
         : lab ? new SView("HStack", [{ label: null, v: lab }]) : new SView("Text", [{ label: null, v: v.kind }]);
@@ -2156,7 +2157,7 @@ export class LiveSwiftUI {
         case "swipeActions": {
           const f = m.args.find((x) => x.v instanceof SFunc)?.v;
           const btns = this.flat(this.builder(f)).filter((b) => b instanceof SView && b.kind === "Button");
-          cur.__swipe = btns.map((b) => ({ label: str(arg(b, null, 0), this) || "Action", role: symName(arg(b, "role")), tint: colorOf(b.mods.find((x) => x.name === "tint")?.args[0]?.v, this), run: () => this.act(arg(b, "action") ?? arg(b, null, "closure")) }));
+          cur.__swipe = btns.map((b) => ({ label: (typeof arg(b, null, 0) === "string" ? arg(b, null, 0) : arg(b, "label") ? this.children(arg(b, "label"), ctx, "h").map((e) => e.textContent).join(" ").trim() : "") || "Action", role: symName(arg(b, "role")), tint: colorOf(b.mods.find((x) => x.name === "tint")?.args[0]?.v, this), run: () => this.act(buttonAction(b)) }));
           break;
         }
         case "contextMenu": {
@@ -2912,6 +2913,28 @@ function dateMember(d, name) {
     default: return undefined;
   }
 }
+/** A Button's action: Button("Title") { … }, Button(action: …), Button { … } label: { … }, Button(role: …) { … } label: { … }. */
+function buttonAction(v) {
+  const named = arg(v, "action");
+  if (named !== undefined) return named;
+  // the unlabelled closures in order: Button("Title") { action }, Button { action } label: { … }, Button(action) { label }
+  const fns = (v.args ?? []).filter((x) => x.label === null && (x.v instanceof SFunc || x.v instanceof SBuiltin)).map((x) => x.v);
+  return fns[0] ?? null;
+}
+
+/** Duration.seconds(125).formatted(.time(pattern: .minuteSecond)) → "2:05"; plain .formatted() → "2 min, 5 sec" */
+function durationText(v, style) {
+  const n = Number(v.args?.[0]?.v ?? 0), unit = v.path[1];
+  const secs = n * ({ seconds: 1, milliseconds: 0.001, microseconds: 1e-6, nanoseconds: 1e-9 }[unit] ?? 1);
+  const pat = style instanceof SSym ? style.args?.find((x) => x.label === "pattern")?.v : null;
+  const p = pat instanceof SSym ? pat.path[pat.path.length - 1] : null;
+  const s = Math.round(secs), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60, two = (x) => String(x).padStart(2, "0");
+  if (p === "minuteSecond") return `${Math.floor(s / 60)}:${two(r)}`;
+  if (p === "hourMinute") return `${h}:${two(Math.round((s % 3600) / 60))}`;
+  if (p === "hourMinuteSecond") return `${h}:${two(m)}:${two(r)}`;
+  return [h && `${h} hr`, m && `${m} min`, (r || !s) && `${r} sec`].filter(Boolean).join(", ");
+}
+
 function dateFormat(d, a, b) {
   const dt = new Date(d.t);
   const n = (v) => (v instanceof SSym ? v.path[v.path.length - 1] : null);

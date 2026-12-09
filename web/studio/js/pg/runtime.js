@@ -1109,6 +1109,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (s.k === "defer") { (defers ??= []).unshift(s.body); continue; }
         // a sleep in a task: the rest of this block runs later (the preview keeps drawing meanwhile)
         const ms = sleepMs(s, env);
+        // …except in a function that returns a value (func load() async -> [Item]): its caller needs the value now,
+        // so the wait is skipped and the function goes on to its return
+        if (ms >= 0) { const r = selfFnRet(env); if (r && !(r.k === "name" && (r.name === "Void" || r.name === "()"))) continue; }
         if (ms >= 0) { const rest = stmts.slice(i + 1); ui.later(ms, () => { try { execBlock(rest, env); } catch (x) { if (!(x instanceof Return)) throw x; } }); return; }
         exec(s, env);
       }
@@ -2616,6 +2619,12 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           const i = intArg(args[0], node), j = intArg(args[1], node);
           if (i < 0 || j < 0 || i >= items.length || j >= items.length) fatal("Index out of range", node);
           mutate(); [items[i], items[j]] = [items[j], items[i]]; return undefined;
+        }
+        case "formatted": {
+          // ["Ann", "Bo"].formatted(.list(type: .and)) → "Ann and Bo"; three or more get the serial comma, as Foundation writes them
+          if (!items.every((x) => typeof x === "string")) break;
+          const t = a0?.v?.args?.find((x) => x.label === "type")?.v, or = t?.path?.[t.path.length - 1] === "or";
+          return new Intl.ListFormat("en-US", { type: or ? "disjunction" : "conjunction" }).format(items);
         }
         case "joined": {
           const sep = argNamed(args, "separator")?.v ?? "";

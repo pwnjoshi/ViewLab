@@ -120,6 +120,14 @@ async function runCase(c) {
         await wait(150);
       }
       else if (ch.release) { held?.(); held = null; await wait(150); }
+      else if (ch.tapRegex || ch.tapLabel) {
+        // a control found by a pattern of its text, or by its accessibility label (an icon-only button)
+        const re = ch.tapRegex ? new RegExp(ch.tapRegex) : null;
+        const e = re ? [...host.querySelectorAll("button, a, label, [role=button]")].find((x) => re.test(norm(shown(x))) && visible(x))
+          : [...host.querySelectorAll("[aria-label]")].find((x) => x.getAttribute("aria-label") === ch.tapLabel && visible(x));
+        if (!e) { failures.push(`cannot tap ${ch.tapRegex ?? ch.tapLabel}: not shown`); break; }
+        click(/** @type {HTMLElement} */ (e.closest("button, a, label, summary, [role=button], [role=tab], .sui-tappable") ?? e)); await wait(150);
+      }
       else if (ch.tapLast) {
         // the last control with this text: an alert's button when the screen has one of the same name
         const all = [...host.querySelectorAll("*")].filter((e) => norm(shown(e)) === ch.tapLast && visible(e) && ![...e.children].some((k) => norm(shown(k)) === ch.tapLast));
