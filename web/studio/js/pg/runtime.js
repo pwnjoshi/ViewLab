@@ -671,6 +671,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
 
   function setMember(obj, name, value, node, env) {
+    if (obj instanceof SBox && name === "wrappedValue") { obj.set(value); return; } // binding.wrappedValue = x writes its source
     if (ui && obj instanceof SSym && ui.setMember?.(obj, name, value)) return;
     if (obj instanceof STuple) {
       const i = /^\d+$/.test(name) ? Number(name) : (obj.labels ?? []).indexOf(name);
@@ -1771,7 +1772,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (!f) return;
         if (f.member) { const se = f.env; if (!se.selfMutable && !(se.self instanceof SObject) && !(se.self.fields?.get(node.name) instanceof SBox)) fail(`Cannot ${what} on immutable value: 'self' is immutable (mark the method 'mutating')`, at); return; }
         const b = f.b;
-        if (b.ref) return;
+        if (b.ref || b.v instanceof SBox) return; // a Binding writes through to its source
         if (b.isLet && !(b.v instanceof SObject) && !(b.v instanceof SSym && b.v.gx)) fail(`Cannot ${what} on immutable value: '${node.name}' is a 'let' constant`, at);
         return;
       }
@@ -1782,6 +1783,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       }
       case "member": {
         const base = tryRead(node.base, env);
+        if (base instanceof SBox) return; // $item.wrappedValue…: the binding writes through
         if (base instanceof SObject || base instanceof SType) {
           if (base instanceof SObject) { const prop = findStoredProp(base.def, node.name); if (prop?.isLet) fail(`Cannot ${what} on immutable value: '${node.name}' is a 'let' constant`, at); }
           return;
@@ -2221,6 +2223,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
 
   function getIndex(base, args, node) {
+    // $flags[1], $dict["k"]: a binding to one element, which reads and writes the array through the binding
+    if (base instanceof SBox) return new SBox(() => getIndex(base.get(), args, node), (nv) => { const c = copyVal(base.get()); setIndex(c, args, nv, node, null); base.set(c); });
     const own = userSubscript(base, "subscript");
     if (own) return callFunction(own, args, node, base);
     const a = args[0];

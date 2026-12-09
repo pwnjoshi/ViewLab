@@ -163,6 +163,7 @@ async function runCase(c) {
         if (!b) { failures.push("no back button"); break; }
         click(b); await wait(150);
       }
+      else if (ch.color) { const e = find(ch.color.of); if (!e) failures.push(`not found: ${ch.color.of}`); else { const c = getComputedStyle(e).color; if (c !== ch.color.is) failures.push(`"${ch.color.of}" is ${c}, expected ${ch.color.is}`); } }
       else if (ch.wider) { const [t, w] = ch.wider; const b = box(t); if (b.w < w) failures.push(`"${t}" is ${b.w.toFixed(0)} wide, expected at least ${w}`); }
       else if (ch.wait) await wait(ch.wait);
     } catch (e) { failures.push(String(e?.message ?? e)); }

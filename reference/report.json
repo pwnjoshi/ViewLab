@@ -1,7 +1,7 @@
 {
   "date": "2026-12-09",
-  "passed": 272,
-  "total": 272,
+  "passed": 312,
+  "total": 312,
   "results": [
     {
       "id": "text-basic",
@@ -2721,6 +2721,406 @@
       "shown": "",
       "area": "Swift language",
       "title": "a generic Stack<T> struct with mutating methods",
+      "pass": true
+    },
+    {
+      "id": "binding-wrappedvalue",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Bindings",
+      "title": "writing $item.wrappedValue in ForEach",
+      "pass": true
+    },
+    {
+      "id": "binding-projected-field",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Bindings",
+      "title": "a TextField bound to $model.field",
+      "pass": true
+    },
+    {
+      "id": "binding-array-index",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Bindings",
+      "title": "a Toggle bound to $flags[1]",
+      "pass": true
+    },
+    {
+      "id": "bindable-observable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Bindings",
+      "title": "@Bindable makes $model.field from an @Observable",
+      "pass": true
+    },
+    {
+      "id": "binding-constant-preview",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Bindings",
+      "title": "a child given .constant(true) shows it",
+      "pass": true
+    },
+    {
+      "id": "binding-optional-unwrap",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Bindings",
+      "title": "an optional state set and cleared",
+      "pass": true
+    },
+    {
+      "id": "sheet-item-identifiable",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Presentation",
+      "title": "sheet(item:) shows the chosen item and clears it on dismiss",
+      "pass": true
+    },
+    {
+      "id": "popover-iphone",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Presentation",
+      "title": "a popover on iPhone shows its content",
+      "pass": true
+    },
+    {
+      "id": "alert-error-item",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Presentation",
+      "title": "alert(_:isPresented:presenting:) uses the data",
+      "pass": true
+    },
+    {
+      "id": "confirmation-actions",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Presentation",
+      "title": "a confirmationDialog action runs",
+      "pass": true
+    },
+    {
+      "id": "sheet-nested-nav",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Presentation",
+      "title": "a NavigationStack inside a sheet has its title and toolbar",
+      "pass": true
+    },
+    {
+      "id": "interactive-dismiss-disabled",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Presentation",
+      "title": "interactiveDismissDisabled is accepted",
+      "pass": true
+    },
+    {
+      "id": "modifier-order-padding-bg",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "padding then background colours the padding",
+      "pass": true
+    },
+    {
+      "id": "foreground-inherit",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "foregroundStyle on a stack reaches its texts",
+      "pass": true
+    },
+    {
+      "id": "font-inherit-override",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "a child's font overrides the stack's",
+      "pass": true
+    },
+    {
+      "id": "opacity-zero-keeps-space",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "opacity(0) hides but keeps the space",
+      "pass": true
+    },
+    {
+      "id": "hidden-keeps-space",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": ".hidden() keeps the space",
+      "pass": true
+    },
+    {
+      "id": "corner-radius-clip",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "clipShape(RoundedRectangle) is accepted",
+      "pass": true
+    },
+    {
+      "id": "rotation-scale",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "rotationEffect and scaleEffect are accepted",
+      "pass": true
+    },
+    {
+      "id": "shadow-border",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Modifiers",
+      "title": "shadow and border are accepted",
+      "pass": true
+    },
+    {
+      "id": "withanimation-state",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Animation",
+      "title": "withAnimation changes the state at once",
+      "pass": true
+    },
+    {
+      "id": "transition-insert",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Animation",
+      "title": "a view inserted with a transition appears",
+      "pass": true
+    },
+    {
+      "id": "animation-value",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Animation",
+      "title": ".animation(_:value:) is accepted",
+      "pass": true
+    },
+    {
+      "id": "swift-enum-assoc-switch",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "matching enum associated values with labels",
+      "pass": true
+    },
+    {
+      "id": "swift-if-case",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "if case let with an enum",
+      "pass": true
+    },
+    {
+      "id": "swift-for-case",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "for case let over optionals",
+      "pass": true
+    },
+    {
+      "id": "swift-where-for",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "for … where filters a loop",
+      "pass": true
+    },
+    {
+      "id": "swift-tuple-destructure",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "tuple destructuring and swap",
+      "pass": true
+    },
+    {
+      "id": "swift-closure-sort-desc",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "sorted(by: >) and min(by:)",
+      "pass": true
+    },
+    {
+      "id": "swift-compactmap-int",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "compactMap(Int.init) on strings",
+      "pass": true
+    },
+    {
+      "id": "swift-flatmap",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "flatMap flattens nested arrays",
+      "pass": true
+    },
+    {
+      "id": "swift-contains-allsatisfy",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "contains(where:) and allSatisfy",
+      "pass": true
+    },
+    {
+      "id": "swift-prefix-suffix-drop",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "prefix, suffix, dropFirst on arrays",
+      "pass": true
+    },
+    {
+      "id": "swift-string-replace",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "replacingOccurrences and trimming",
+      "pass": true
+    },
+    {
+      "id": "swift-string-count-chars",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "counting characters with filter",
+      "pass": true
+    },
+    {
+      "id": "swift-multiline-string",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a multi-line string literal",
+      "pass": true
+    },
+    {
+      "id": "swift-protocol-array",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "an array of a protocol type (any) with dynamic dispatch",
+      "pass": true
+    },
+    {
+      "id": "swift-struct-copy",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "structs copy, classes share",
+      "pass": true
+    },
+    {
+      "id": "swift-init-defaults",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a memberwise init with default values",
+      "pass": true
+    },
+    {
+      "id": "swift-failable-init",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a failable init? returns nil",
       "pass": true
     }
   ]
