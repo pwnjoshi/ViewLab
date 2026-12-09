@@ -277,6 +277,18 @@ loop: while true { n += 1; switch n { case 3: break loop; default: continue loop
 print(found, n)
 `, "3x2 3\n");
 
+t("if and switch as expressions", String.raw`
+let n = 7
+let size = if n > 10 { "big" } else if n > 5 { "medium" } else { "small" }
+let word: String = switch n % 3 {
+case 0: "fizz"
+case 1: "one"
+default: "other"
+}
+func grade(_ s: Int) -> String { if s >= 50 { "pass" } else { "fail" } }
+print(size, word, grade(70))
+`, "medium one pass\n");
+
 // PG_DUMP=<dir>: write the programs and expected output as files, to check them with the real Swift compiler
 if (process.env.PG_DUMP) {
   const { writeFileSync, mkdirSync } = await import("node:fs");

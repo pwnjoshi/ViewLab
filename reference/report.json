@@ -1,7 +1,7 @@
 {
   "date": "2026-12-09",
-  "passed": 234,
-  "total": 234,
+  "passed": 272,
+  "total": 272,
   "results": [
     {
       "id": "text-basic",
@@ -2341,6 +2341,386 @@
       "shown": "",
       "area": "Swift language",
       "title": "a static stored property shared by instances",
+      "pass": true
+    },
+    {
+      "id": "todo-add-toggle",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "a to-do list: add from a field, tick an item",
+      "pass": true
+    },
+    {
+      "id": "counter-reset-alert",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "a destructive confirm resets a counter",
+      "pass": true
+    },
+    {
+      "id": "master-detail-edit",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "edit a value on a pushed page and see it back on the list",
+      "pass": true
+    },
+    {
+      "id": "sheet-form-save",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "a sheet's Save passes a value back and closes",
+      "pass": true
+    },
+    {
+      "id": "tab-badge-state",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "state survives switching tabs",
+      "pass": true
+    },
+    {
+      "id": "form-validation",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "a form's button enables when fields are valid",
+      "pass": true
+    },
+    {
+      "id": "picker-drives-list",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "a segmented filter changes the rows",
+      "pass": true
+    },
+    {
+      "id": "stepper-total",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Apps",
+      "title": "a Stepper changes a computed total",
+      "pass": true
+    },
+    {
+      "id": "frame-maxwidth-alignment",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "maxWidth: .infinity, alignment: .leading puts text at the left",
+      "pass": true
+    },
+    {
+      "id": "hstack-spacer-ends",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "a Spacer pushes two labels to the ends",
+      "pass": true
+    },
+    {
+      "id": "padding-horizontal",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": ".padding(.horizontal, 20) adds 40 to the width",
+      "pass": true
+    },
+    {
+      "id": "vstack-spacing-zero",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "VStack(spacing: 0) puts views edge to edge",
+      "pass": true
+    },
+    {
+      "id": "overlay-alignment-badge",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "an overlay at .topTrailing sits in the corner",
+      "pass": true
+    },
+    {
+      "id": "zstack-alignment-bottom",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "ZStack(alignment: .bottom)",
+      "pass": true
+    },
+    {
+      "id": "lazyvgrid-fixed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "LazyVGrid with two fixed columns",
+      "pass": true
+    },
+    {
+      "id": "hstack-alignment-top",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "HStack(alignment: .top) lines up the tops",
+      "pass": true
+    },
+    {
+      "id": "frame-min-height",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "frame(minHeight:) grows a short view",
+      "pass": true
+    },
+    {
+      "id": "circle-frame",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "a Circle in a wide frame stays round",
+      "pass": true
+    },
+    {
+      "id": "swift-result-builder-like",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "map over an enumerated array with index",
+      "pass": true
+    },
+    {
+      "id": "swift-filter-chain",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "filter, map, reduce in one chain",
+      "pass": true
+    },
+    {
+      "id": "swift-guard-let",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "guard let with an early return",
+      "pass": true
+    },
+    {
+      "id": "swift-if-let-shorthand",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "if let shorthand and else if",
+      "pass": true
+    },
+    {
+      "id": "swift-if-expression",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "if used as an expression",
+      "pass": true
+    },
+    {
+      "id": "swift-switch-expression",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "switch used as an expression",
+      "pass": true
+    },
+    {
+      "id": "swift-nested-types",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a nested enum inside a struct",
+      "pass": true
+    },
+    {
+      "id": "swift-custom-string-convertible",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "CustomStringConvertible description in interpolation",
+      "pass": true
+    },
+    {
+      "id": "swift-comparable-sort",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a Comparable struct sorted with sorted()",
+      "pass": true
+    },
+    {
+      "id": "swift-operator-overload",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a custom + operator on a struct",
+      "pass": true
+    },
+    {
+      "id": "swift-lazy-var",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a lazy property computed once",
+      "pass": true
+    },
+    {
+      "id": "swift-weak-self",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a [weak self] closure",
+      "pass": true
+    },
+    {
+      "id": "swift-set-ops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "set union, intersection and subtracting",
+      "pass": true
+    },
+    {
+      "id": "swift-string-format-pad",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "padding numbers with String(format:)",
+      "pass": true
+    },
+    {
+      "id": "swift-int-math",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "integer division, remainder, abs and pow",
+      "pass": true
+    },
+    {
+      "id": "swift-double-rounding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "rounded(), rounded(.down) and description of doubles",
+      "pass": true
+    },
+    {
+      "id": "swift-char-ops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "Character properties and asciiValue",
+      "pass": true
+    },
+    {
+      "id": "swift-array-mutations",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "insert, remove(at:), swapAt and removeLast",
+      "pass": true
+    },
+    {
+      "id": "swift-dict-iteration",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "iterating a dictionary sorted by key",
+      "pass": true
+    },
+    {
+      "id": "swift-generic-struct",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift language",
+      "title": "a generic Stack<T> struct with mutating methods",
       "pass": true
     }
   ]

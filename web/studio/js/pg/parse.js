@@ -859,6 +859,8 @@ class Parser {
       }
     }
     if (t.t === "id") {
+      // Swift 5.9: if and switch as expressions; each branch's last expression is the value
+      if ((t.v === "if" || t.v === "switch") && !t.escaped) { const at = this.at(); return { k: "stmtexpr", s: yieldify(t.v === "if" ? this.ifStmt() : this.switchStmt()), ...at }; }
       if (RESERVED.has(t.v) && !t.escaped) this.fail(`Expected an expression, found '${t.v}'`);
       this.next();
       // Generic type arguments: Array<Int>(), Set<String>()
@@ -1071,4 +1073,12 @@ class Parser {
     }
     return call;
   }
+}
+
+/** an if or switch used as a value: the last expression of each branch becomes a { k: "yield" } statement */
+function yieldify(s) {
+  const yb = (b) => { const last = b[b.length - 1]; if (last?.k === "expr") b[b.length - 1] = { ...last, k: "yield" }; return b; };
+  if (s.k === "if") { yb(s.then); if (s.else) { if (s.else.length === 1 && s.else[0].k === "if") yieldify(s.else[0]); else yb(s.else); } }
+  else if (s.k === "switch") for (const c of s.cases) yb(c.body);
+  return s;
 }

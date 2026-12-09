@@ -120,6 +120,13 @@ async function runCase(c) {
         await wait(150);
       }
       else if (ch.release) { held?.(); held = null; await wait(150); }
+      else if (ch.tapLast) {
+        // the last control with this text: an alert's button when the screen has one of the same name
+        const all = [...host.querySelectorAll("*")].filter((e) => norm(shown(e)) === ch.tapLast && visible(e) && ![...e.children].some((k) => norm(shown(k)) === ch.tapLast));
+        const e = all[all.length - 1];
+        if (!e) { failures.push(`cannot tap "${ch.tapLast}": not shown`); break; }
+        click(/** @type {HTMLElement} */ (e.closest("button, a, label, summary, [role=button], [role=tab], .sui-tappable") ?? e)); await wait(150);
+      }
       else if (ch.tap) { const e = byText(ch.tap); if (!e) { failures.push(`cannot tap "${ch.tap}": not shown`); break; } click(/** @type {HTMLElement} */ (e.closest("button, a, label, summary, [role=button], [role=tab], .sui-tappable") ?? e)); await wait(150); }
       else if (ch.toggle) {
         let e = byText(ch.toggle), target = null;

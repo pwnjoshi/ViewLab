@@ -1134,6 +1134,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (any) for (const s of stmts) if (s.k === "struct" || s.k === "class" || s.k === "enum") checkConformance(typeDefs.get(s.name));
   }
 
+  /** the value of a branch of an if or switch expression, carried out of it */
+  class Yield { constructor(v) { this.v = v; } }
   function exec(s, env) {
     tick(s);
     switch (s.k) {
@@ -1197,6 +1199,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (v !== undefined) record(s.line, v);
         throw Object.assign(new Return(v), { node: s.e ?? s });
       }
+      case "yield": throw new Yield(evalExpr(s.e, env));
       case "break": throw s.label ? { signal: "break", label: s.label, of: BREAK } : BREAK;
       case "continue": throw s.label ? { signal: "continue", label: s.label, of: CONTINUE } : CONTINUE;
       case "fallthrough": throw FALLTHROUGH;
@@ -1450,6 +1453,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       case "num": return e.v;
       case "bool": return e.v;
       case "nil": return NIL;
+      case "stmtexpr": {
+        try { exec(e.s, env); } catch (x) { if (x instanceof Yield) return x.v; throw x; }
+        fail(`'${e.s.k}' used as an expression needs a value in every branch`, e);
+        break;
+      }
       case "str": {
         let s = "";
         for (const p of e.parts) s += typeof p === "string" ? p : describe(evalExpr(p, env));
@@ -1824,6 +1832,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         // _name = State(initialValue: …) in an init: the property wrapper's storage, which is the property here
         if (ui && t.name[0] === "_" && t.name.length > 1 && !findBinding(t.name, env) && findBinding(t.name.slice(1), env)) return assignTo({ ...t, name: t.name.slice(1) }, v, env, node, valueNode);
         const f = findBinding(t.name, env);
+        // ForEach($items) { $item in … item.done = true }: writing item writes through the binding $item
+        if (!f && ui) for (let e = env; e; e = e.parent) { const pb = e.vars.get("$" + t.name); if (pb && pb.v instanceof SBox) { pb.v.set(v); return; } }
         if (!f) lookup(t.name, env, t);
         if (f.member) {
           const se = f.env;
