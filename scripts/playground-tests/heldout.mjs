@@ -277,6 +277,21 @@ loop: while true { n += 1; switch n { case 3: break loop; default: continue loop
 print(found, n)
 `, "3x2 3\n");
 
+t("LocalizedError's errorDescription is the localizedDescription", String.raw`
+import Foundation
+enum Failure: LocalizedError {
+    case offline, server(Int)
+    var errorDescription: String? {
+        switch self {
+        case .offline: return "No connection"
+        case .server(let c): return "Server error \(c)"
+        }
+    }
+}
+do { throw Failure.server(503) } catch { print(error.localizedDescription) }
+print(Failure.offline.localizedDescription)
+`, "Server error 503\nNo connection\n");
+
 t("if and switch as expressions", String.raw`
 let n = 7
 let size = if n > 10 { "big" } else if n > 5 { "medium" } else { "small" }

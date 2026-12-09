@@ -591,6 +591,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     return false;
   }
 
+  /** the app's extension of a SwiftUI value's type: Color(…), Color.red, Font.title */
+  function uiExtOf(v) {
+    const t = v instanceof SView ? v.kind : v instanceof SSym && v.path.length > 1 && /^[A-Z]/.test(v.path[0]) ? v.path[0] : null;
+    return t ? uiExt.get(t) ?? null : null;
+  }
   function uiStatic(v, name, node) {
     const d = v instanceof SSym && v.path.length === 1 ? uiExt.get(v.path[0] === "ShapeStyle" ? "Color" : v.path[0]) : null;
     if (!d || !(findStatic(d, name) || findMethods(d, name, true))) return NOT_FOUND;
@@ -615,7 +620,16 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (name === "self" && v instanceof SArray && v.items.length === 1 && v.items[0] instanceof SType) return v; // [Book].self
     if (ui && v instanceof SBuiltin && v.name === "Date" && name === "now") return v.fn([]); // Date.now is Date()
     if (v instanceof SBuiltin && v.name === "CharacterSet") return new SCharSet(name); // CharacterSet.whitespaces
-    if (ui && isUI(v)) { const x = uiStatic(v, name, node); return x !== NOT_FOUND ? x : ui.member(v, name, node); }
+    if (ui && isUI(v)) {
+      const x = uiStatic(v, name, node);
+      if (x !== NOT_FOUND) return x;
+      const d = uiExtOf(v); // a computed property or method the app added: Color.red.lighter
+      const c = d?.computed.get(name);
+      if (c) return callFunction(c.get, [], node, v);
+      const ms = d?.methods.get(name);
+      if (ms) return new SBound(v, ms, name);
+      return ui.member(v, name, node);
+    }
     if (opt) { if (v === NIL) throw NILCHAIN; if (v instanceof SOpt) v = v.v; }
     else if (v instanceof SOpt || v === NIL) {
       if (v instanceof SOpt && (name === "map" || name === "flatMap")) return new SBound(v, (args) => callValue(args[0].v, [{ v: v.v }], node), name);
@@ -664,6 +678,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
 
   function builtinCommon(v, name, node) {
     if (name === "hashValue") return BigInt(hashString(keyOf(v)));
+    if (name === "localizedDescription" && v?.def && findComputed(v.def, "errorDescription")) { const d = callFunction(findComputed(v.def, "errorDescription"), [], node, v); if (d !== NIL) return d instanceof SOpt ? d.v : d; } // LocalizedError
     if (name === "localizedDescription") return `The operation couldn’t be completed. (${v.def.name} error ${v instanceof SEnum ? v.def.cases.get(v.name).index : 1}.)`;
     if (name === "self") return v;
     fail(`Value of type '${v.def.name}' has no member '${name}'`, node);
@@ -689,7 +704,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   }
 
   function setMember(obj, name, value, node, env) {
-    if (obj instanceof SBox && name === "wrappedValue") { obj.set(value); return; } // binding.wrappedValue = x writes its source
+    if (obj instanceof SBox && name === "wrappedValue") { obj.set(typeof value === "bigint" && typeof obj.get() === "number" ? Number(value) : value); return; } // binding.wrappedValue = x writes its source
     if (ui && obj instanceof SSym && ui.setMember?.(obj, name, value)) return;
     if (obj instanceof STuple) {
       const i = /^\d+$/.test(name) ? Number(name) : (obj.labels ?? []).indexOf(name);
@@ -1158,6 +1173,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         // …except in a function that returns a value (func load() async -> [Item]): its caller needs the value now,
         // so the wait is skipped and the function goes on to its return
         if (ms >= 0) { const r = selfFnRet(env); if (r && !(r.k === "name" && (r.name === "Void" || r.name === "()"))) continue; }
+        // …and in a throwing function: an error after the wait must still reach the caller’s do/catch
+        if (ms >= 0 && selfFnThrows(env)) continue;
         if (ms >= 0) { const rest = stmts.slice(i + 1); ui.later(ms, () => { try { execBlock(rest, env); } catch (x) { if (!(x instanceof Return)) throw x; } }); return; }
         exec(s, env);
       }
@@ -1290,6 +1307,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       if (after !== undefined && !(after instanceof SType)) record(s.line, after);
     }
   }
+  function selfFnThrows(env) { for (let e = env; e; e = e.parent) if (e.fn) return !!e.fn.node?.throws; return false; }
   function selfFnRet(env) { for (let e = env; e; e = e.parent) if (e.fn) return e.fn.ret; return null; }
   function tryRead(target, env) { try { return evalExpr(target, env); } catch { return undefined; } }
   function isErrorValue(v) {
@@ -1772,7 +1790,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     const viewExt = ui && builtinExt.get("View")?.methods.get(name);
     if (viewExt && (isUI(base) || ((base instanceof SStruct || base instanceof SObject) && !findMethods(base.def, name)))) return callFunction(viewExt, evalArgs(e.args, env), e, base);
-    if (ui && isUI(base)) return callValue(ui.member(base, name, e), evalArgs(e.args, env), e);
+    if (ui && isUI(base)) {
+      const ms = uiExtOf(base)?.methods.get(name);
+      if (ms) return callFunction(ms, evalArgs(e.args, env), e, base);
+      return callValue(ui.member(base, name, e), evalArgs(e.args, env), e);
+    }
     if (base instanceof SStruct || base instanceof SObject || base instanceof SEnum) {
       const ms = findMethods(base.def, name);
       if (ms) {
@@ -1929,6 +1951,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           base = evalExpr(t.base, env);
           if (t.opt) { if (base === NIL) throw NILCHAIN; if (base instanceof SOpt) base = base.v; }
           else if (base instanceof SOpt || base === NIL) fail(`Value of optional type '${typeDesc(base)}' must be unwrapped to refer to member '${t.name}'`, t);
+          // binding.wrappedValue = x writes the binding’s source, even when the binding itself is a let or computed property
+          if (base instanceof SBox && t.name === "wrappedValue") { base.set(typeof v === "bigint" && typeof base.get() === "number" ? Number(v) : v); return; } // 212 into a Binding<Double> is 212.0
           if (!(base instanceof SObject) && !(base instanceof SType)) checkMutable(t.base, env, t, "assign to property");
           markMutated(t.base, env);
           if (base?.def) checkAccess(base, t.name, env, t, true);

@@ -1,7 +1,7 @@
 {
   "date": "2026-12-09",
-  "passed": 397,
-  "total": 397,
+  "passed": 431,
+  "total": 431,
   "results": [
     {
       "id": "text-basic",
@@ -3971,6 +3971,346 @@
       "shown": "",
       "area": "Composition",
       "title": "an @Observable store from the App, read by every tab",
+      "pass": true
+    },
+    {
+      "id": "color-ext-computed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "a computed property added to Color",
+      "pass": true
+    },
+    {
+      "id": "color-ext-method",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "a method added to Color, called on Color(red:green:blue:)",
+      "pass": true
+    },
+    {
+      "id": "text-ext-method",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension Text { func title() -> Text }",
+      "pass": true
+    },
+    {
+      "id": "view-ext-generic-if",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "a View extension with a Bool parameter (conditional modifier)",
+      "pass": true
+    },
+    {
+      "id": "int-ext-computed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension Int { var ordinal }",
+      "pass": true
+    },
+    {
+      "id": "array-ext-where",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension Array where Element == Int { var total }",
+      "pass": true
+    },
+    {
+      "id": "string-capitalized",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "String.capitalized",
+      "pass": true
+    },
+    {
+      "id": "string-padding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "String(repeating:count:)",
+      "pass": true
+    },
+    {
+      "id": "string-first-uppercased",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "first letter uppercased with prefix and dropFirst",
+      "pass": true
+    },
+    {
+      "id": "int-clamped",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "min(max(x, lo), hi) clamping",
+      "pass": true
+    },
+    {
+      "id": "double-formatted-number",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Double.formatted(.number.precision(.fractionLength(1)))",
+      "pass": true
+    },
+    {
+      "id": "int-formatted-grouping",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Int.formatted() groups thousands",
+      "pass": true
+    },
+    {
+      "id": "measurement-free-reduce",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "reduce(into:) building a dictionary of counts",
+      "pass": true
+    },
+    {
+      "id": "grouping-dictionary",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Dictionary(grouping:by:)",
+      "pass": true
+    },
+    {
+      "id": "sorted-keypath",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "sorted by a key path with a comparator",
+      "pass": true
+    },
+    {
+      "id": "zip-arrays",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "zip(_:_:) in a ForEach",
+      "pass": true
+    },
+    {
+      "id": "struct-mutating-method",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a mutating method on a @State struct",
+      "pass": true
+    },
+    {
+      "id": "observable-didset",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "didSet on an @Observable property",
+      "pass": true
+    },
+    {
+      "id": "enum-raw-init",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "an enum from its raw value",
+      "pass": true
+    },
+    {
+      "id": "protocol-extension-default",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a protocol extension's default used by a view",
+      "pass": true
+    },
+    {
+      "id": "list-selection-detail",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "a list with an empty state when filtered to nothing",
+      "pass": true
+    },
+    {
+      "id": "toolbar-edit-button",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "EditButton in the toolbar",
+      "pass": true
+    },
+    {
+      "id": "disabled-button-validation",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "a button disabled until a field has text",
+      "pass": true
+    },
+    {
+      "id": "onchange-two-params",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "onChange(of:) { old, new in }",
+      "pass": true
+    },
+    {
+      "id": "env-object-legacy",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "ObservableObject with @Published through .environmentObject",
+      "pass": true
+    },
+    {
+      "id": "binding-to-child-sheet",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a child sheet edits the parent's value through @Binding and dismisses",
+      "pass": true
+    },
+    {
+      "id": "navigation-path-append-model",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Navigation",
+      "title": "a store method pushes by appending to a NavigationPath",
+      "pass": true
+    },
+    {
+      "id": "task-id-reload",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": ".task(id:) runs again when the id changes",
+      "pass": true
+    },
+    {
+      "id": "async-throws-catch-error",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "a thrown error's message shown in the UI",
+      "pass": true
+    },
+    {
+      "id": "foreach-indices-binding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Lists",
+      "title": "ForEach(items.indices) with $items[i] toggles",
+      "pass": true
+    },
+    {
+      "id": "computed-binding",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Controls",
+      "title": "a Binding(get:set:) computed property",
+      "pass": true
+    },
+    {
+      "id": "static-shared-singleton",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a static shared instance used by a view",
+      "pass": true
+    },
+    {
+      "id": "nested-type-in-view",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a type nested in a view struct",
+      "pass": true
+    },
+    {
+      "id": "extension-conformance-file",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a conformance added in an extension (CustomStringConvertible)",
       "pass": true
     }
   ]
