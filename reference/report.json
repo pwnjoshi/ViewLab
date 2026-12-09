@@ -1,7 +1,7 @@
 {
   "date": "2026-12-09",
-  "passed": 387,
-  "total": 387,
+  "passed": 397,
+  "total": 397,
   "results": [
     {
       "id": "text-basic",
@@ -3871,6 +3871,106 @@
       "shown": "",
       "area": "Swift language",
       "title": "a static factory method",
+      "pass": true
+    },
+    {
+      "id": "color-ext-hex-init",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension Color { init(hex:) } with Scanner",
+      "pass": true
+    },
+    {
+      "id": "color-ext-hex-stored",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "a Color(hex:) kept in a model's computed property",
+      "pass": true
+    },
+    {
+      "id": "color-ext-static",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension Color { static let brand }",
+      "pass": true
+    },
+    {
+      "id": "shapestyle-ext-static",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension ShapeStyle where Self == Color { static var … }",
+      "pass": true
+    },
+    {
+      "id": "font-ext-static",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "extension Font { static let … }",
+      "pass": true
+    },
+    {
+      "id": "scanner-int",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Scanner(string:).scanInt()",
+      "pass": true
+    },
+    {
+      "id": "string-localized-contains",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "localizedCaseInsensitiveContains in a search filter",
+      "pass": true
+    },
+    {
+      "id": "string-localized-standard-contains",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "localizedStandardContains ignores accents",
+      "pass": true
+    },
+    {
+      "id": "tab-reselect-pops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Navigation",
+      "title": "tapping the selected tab again goes back to its first page",
+      "pass": true
+    },
+    {
+      "id": "app-env-store-tabs",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "an @Observable store from the App, read by every tab",
       "pass": true
     }
   ]

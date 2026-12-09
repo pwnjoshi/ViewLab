@@ -100,6 +100,7 @@ export class LiveSwiftUI {
     this.store = new Map();        // @State storage: "path#name" → { v }
     /** @type {Map<string, { w: number, h: number }>} */ this.geoMeasured = new Map(); // GeometryReader sizes from the last layout
     this.nav = new Map();          // NavigationStack path → pushed entries
+    /** @type {Map<string, any>} */ this.navs = new Map(); // NavigationStack path → its nav record from the last draw (tab reselect pops it)
     this.sel = new Map();          // TabView / DisclosureGroup / Picker sheet state by path
     this.appeared = new Map();     // path → onDisappear action, for views that appeared last render
     this.changes = new Map();      // path → last onChange value
@@ -133,7 +134,7 @@ export class LiveSwiftUI {
   destroy() { this.api = null; this.pv.destroy(); }
 
   load(src, { keepState = true } = {}) {
-    if (!keepState) { this.store.clear(); this.nav.clear(); this.sel.clear(); this.changes.clear(); }
+    if (!keepState) { this.store.clear(); this.nav.clear(); this.navs?.clear(); this.sel.clear(); this.changes.clear(); }
     this.appeared.clear();
     const prepared = prepareSource(src);
     const r = runSwift(prepared.code, { ui: this.uiHost(), timeLimit: 3000 });
@@ -1543,6 +1544,7 @@ export class LiveSwiftUI {
     let entries = this.nav.get(key);
     if (!entries) { entries = []; this.nav.set(key, entries); }
     const nav = { key, entries, pathBox, destinations: [], links: new Map(), flags: [] };
+    (this.navs ??= new Map()).set(key, nav);
     const stackEl = h("div", { class: "stack sui-stack" });
     const content = arg(v, null, "closure") ?? arg(v, "root");
     const pages = [];
@@ -1741,7 +1743,11 @@ export class LiveSwiftUI {
     }
     const page = t ? this.view(t.k, { ...ctx, path: `${key}.t${idx}`, axis: "v" }) : h("div");
     const content = page.classList.contains("sui-fullscreen") ? page : h("div", { class: "sui-safe tabbed" }, page);
-    const bar = h("nav", { class: "tabbar lg" }, tabs.map((x, i) => h("button", { type: "button", class: `tab${i === idx ? " on" : ""}`, onclick: () => { if (b) b.set(x.tag); else this.sel.set(key, x.tag); this.render(); } },
+    const bar = h("nav", { class: "tabbar lg" }, tabs.map((x, i) => h("button", { type: "button", class: `tab${i === idx ? " on" : ""}`, onclick: () => {
+      // tapping the tab you're on goes back to its first page, as on iOS
+      if (i === idx) { for (const [k, n] of this.navs ?? []) if (k.startsWith(`${key}.t${idx}`) && (n.entries.length || listOf(n.pathBox?.get(), this).length)) { this.pop(n, 1); return; } return; }
+      if (b) b.set(x.tag); else this.sel.set(key, x.tag); this.render();
+    } },
       sfIcon(x.sym, 26), h("span", { text: x.label }), x.badge !== undefined && x.badge !== NIL ? h("i", { class: "sui-badge", text: str(x.badge, this) }) : null)));
     return h("div", { class: "sui-tabview sui-fullscreen sui-grow-both" }, content, bar);
   }

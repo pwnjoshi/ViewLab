@@ -242,6 +242,72 @@ test("import: an Xcode project as a .zip becomes a project that runs, with its f
   expect(errors).toEqual([]);
 });
 
+test("import: a 35-file Xcode project (tabs, an @Observable store, async loading, sheets, search, extensions) runs end to end", async ({ page }) => {
+  test.setTimeout(60000);
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Import" }).first().click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose Files…" }).click();
+  await (await chooser).setFiles("e2e/fixtures/StudyPlanner.zip");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  const p = await page.evaluate(() => { const id = location.pathname.split("/").pop(); return JSON.parse(localStorage.getItem(`webui.studio.project.${id}`) ?? "{}"); });
+  const files = Object.keys(p.files);
+  expect(files.length).toBe(35);
+  for (const f of ["@app", "@content", "Features/Today/TodayView.swift", "Extensions/Color+Hex.swift", "Preview Content/PreviewData.swift", "Stores/PlannerStore.swift"]) expect(files).toContain(f);
+  expect(files.some((f) => /Tests/.test(f))).toBe(false);
+  expect(Object.keys(p.images ?? {})).toEqual(["Logo"]);
+  expect(p.accent).toBe("#336699");
+  expect(p.bundleId).toBe("edu.geu.StudyPlanner");
+  expect(p.deploymentTarget).toBe("17.0");
+
+  const phone = page.locator(".code-stage, .canvas-stage").first();
+  const visible = (t) => phone.getByText(t, { exact: true }).locator("visible=true");
+  // Today: news from an async service after a Task.sleep, assignments sorted by due date from the store
+  await expect(phone.getByText("Mid-sem exams")).toBeVisible({ timeout: 10000 });
+  await expect(phone.getByText("Due today")).toBeVisible();
+  // a tag tinted by Color(hex:), an extension on Color that uses Scanner
+  await expect(visible("CS201").first()).toHaveCSS("color", "rgb(51, 102, 204)");
+  // push a detail, change it through the store, and come back
+  await phone.getByText("Linked list lab").click();
+  await phone.getByText("Mark as done").click();
+  await expect(phone.getByText("Mark as not done")).toBeVisible();
+  await phone.locator(".nav-back, [aria-label=Back]").first().click();
+  await expect(visible("Linked list lab")).toHaveCount(0);
+  // the add sheet with a form model; the new item lands in the list
+  await phone.getByLabel("Add assignment").click();
+  await phone.getByPlaceholder("Title").fill("Essay draft");
+  await visible("Add").click();
+  await expect(phone.getByText("Essay draft")).toBeVisible();
+  // delete through a confirmation dialog, then dismiss() pops the page
+  await phone.getByText("Matrix worksheet").click();
+  await visible("Delete").first().click();
+  await visible("Delete").last().click();
+  await expect(phone.getByText("Matrix worksheet")).toHaveCount(0);
+  // Courses: a searchable list; tapping the selected tab again goes back to its first page
+  await visible("Courses").last().click();
+  await phone.getByText("Physics I").click();
+  await expect(phone.getByText("Lab report: pendulum")).toBeVisible();
+  await visible("Courses").last().click();
+  await expect(phone.getByText("Lab report: pendulum")).toHaveCount(0);
+  await phone.getByPlaceholder("Search courses").fill("alg");
+  await expect(phone.getByText("Linear Algebra")).toBeVisible();
+  await expect(phone.getByText("Data Structures")).toHaveCount(0);
+  // Stats: a view model loaded onAppear, a grid of cards and percent formatting
+  await visible("Stats").last().click();
+  await expect(phone.getByText("Average")).toBeVisible();
+  await expect(phone.getByText("81%")).toBeVisible();
+  await expect(phone.getByText("CS201 A")).toBeVisible();
+  // Settings: @AppStorage, a pushed About page with constants from another file, and an alert
+  await visible("Settings").last().click();
+  await phone.getByText("About", { exact: true }).click();
+  await expect(phone.getByText("Version 1.2")).toBeVisible();
+  await phone.locator(".nav-back, [aria-label=Back]").first().click();
+  await phone.getByText("Reset settings").click();
+  await expect(phone.getByText("Your name and goals go back to their defaults.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("import: a project folder and loose .swift files", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/studio");

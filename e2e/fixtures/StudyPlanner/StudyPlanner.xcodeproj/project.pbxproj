@@ -1,0 +1,13 @@
+// !$*UTF8*$!
+{
+	objects = {
+		buildSettings = {
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			PRODUCT_BUNDLE_IDENTIFIER = edu.geu.StudyPlanner;
+		};
+		buildSettings = {
+			IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			PRODUCT_BUNDLE_IDENTIFIER = edu.geu.StudyPlannerTests;
+		};
+	};
+}

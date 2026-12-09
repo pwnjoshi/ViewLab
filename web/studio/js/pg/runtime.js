@@ -45,7 +45,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   const warnings = [];
   let steps = 0, depth = 0;
   let foundation = false; // set by import Foundation: some String methods and the C math functions need it, as in Swift
-  const FOUNDATION_MEMBERS = new Set(["components", "trimmingCharacters", "replacingOccurrences", "capitalized", "padding"]);
+  const FOUNDATION_MEMBERS = new Set(["components", "trimmingCharacters", "replacingOccurrences", "capitalized", "padding", "localizedCaseInsensitiveContains", "localizedStandardContains"]);
   const FOUNDATION_GLOBALS = new Set(["sqrt", "pow", "floor", "ceil", "round", "sin", "cos", "tan", "atan2", "log", "log10", "log2", "exp", "hypot", "fabs"]);
   const needFoundation = (what, node, kind) => { if (!foundation) fail(kind === "member" ? `Value of type 'String' has no member '${what}' (it's part of Foundation: add 'import Foundation' at the top)` : `Cannot find '${what}' in scope (it's part of Foundation: add 'import Foundation' at the top)`, node); };
   const varDecls = new Map(); // decl node → { mutated, name }
@@ -338,6 +338,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   // ------------------------------------------------ user types
 
   const typeDefs = new Map(); // name → def (latest declared; nested types too)
+  const uiExt = new Map(); // SwiftUI types extended by the app: "Color" | "Font" | … → def-like (statics, inits)
   const builtinExt = new Map(); // "Int" | "Double" | "String" | "Array" | ... → def-like
 
   function newDef(kind, name, env) {
@@ -486,6 +487,12 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       def = builtinExt.get("View");
       if (!def) { def = newDef("builtin", "View", null); def.env = new Env(env, { typeDef: def }); builtinExt.set("View", def); }
     }
+    // SwiftUI types: `extension Color { static let brand = …; init(hex:) { … } }` (ShapeStyle where Self == Color is Color)
+    if (!def && ui && /^[A-Z]/.test(node.name) && ui.global(node.name, node) !== undefined) {
+      const name = node.name === "ShapeStyle" ? "Color" : node.name;
+      def = uiExt.get(name);
+      if (!def) { def = newDef("builtin", name, null); def.env = new Env(env, { typeDef: def }); uiExt.set(name, def); }
+    }
     if (!def) fail(`Cannot find type '${node.name}' in scope`, node);
     if (def.kind === "protocol") {
       // default implementations
@@ -584,6 +591,16 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     return false;
   }
 
+  function uiStatic(v, name, node) {
+    const d = v instanceof SSym && v.path.length === 1 ? uiExt.get(v.path[0] === "ShapeStyle" ? "Color" : v.path[0]) : null;
+    if (!d || !(findStatic(d, name) || findMethods(d, name, true))) return NOT_FOUND;
+    return staticMember(new SType(d), name, node);
+  }
+  /** `.brand` where a colour or font is expected: a static the app added to a SwiftUI type */
+  function uiImplicit(name, node) {
+    for (const d of uiExt.values()) if (findStatic(d, name) || findMethods(d, name, true)) return staticMember(new SType(d), name, node);
+    return NOT_FOUND;
+  }
   function builtinKind(v) {
     switch (typeof v) { case "bigint": return "Int"; case "number": return "Double"; case "string": return "String"; case "boolean": return "Bool"; }
     if (v instanceof SArray) return "Array";
@@ -597,7 +614,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (v instanceof SBuiltin && name === "self" && /^[A-Z]/.test(v.name)) return new SType(null, v.name); // UUID.self, Date.self
     if (name === "self" && v instanceof SArray && v.items.length === 1 && v.items[0] instanceof SType) return v; // [Book].self
     if (ui && v instanceof SBuiltin && v.name === "Date" && name === "now") return v.fn([]); // Date.now is Date()
-    if (ui && isUI(v)) return ui.member(v, name, node);
+    if (v instanceof SBuiltin && v.name === "CharacterSet") return new SCharSet(name); // CharacterSet.whitespaces
+    if (ui && isUI(v)) { const x = uiStatic(v, name, node); return x !== NOT_FOUND ? x : ui.member(v, name, node); }
     if (opt) { if (v === NIL) throw NILCHAIN; if (v instanceof SOpt) v = v.v; }
     else if (v instanceof SOpt || v === NIL) {
       if (v instanceof SOpt && (name === "map" || name === "flatMap")) return new SBound(v, (args) => callValue(args[0].v, [{ v: v.v }], node), name);
@@ -752,6 +770,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     return out;
   }
 
+  function labelsFit(fn, args) { try { matchArgs(fn, args, null); return true; } catch (e) { if (e instanceof SwiftError) return false; throw e; } }
   function pickOverload(fns, args, node) {
     if (!Array.isArray(fns)) return [fns, matchArgs(fns, args, node)];
     let firstErr = null;
@@ -910,7 +929,15 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       const items = m.map((x) => (x.def ? evalExpr(x.p.def, f.def.env) : coerce(copyVal(x.a.v), x.p.type, x.a.e, "expected argument type")));
       return new SEnum(f.def, c.name, new STuple(items, c.assoc.map((a) => a.label)));
     }
-    if (ui && isUI(f)) return ui.call(f, args, node);
+    if (ui && isUI(f)) {
+      const sym = /** @type {any} */ (f), d = sym instanceof SSym && sym.path.length === 1 ? uiExt.get(sym.path[0]) : null;
+      if (d?.inits.length && d.inits.some((fn) => labelsFit(fn, args))) {
+        const marker = { uiInit: sym.path[0], result: undefined };
+        callFunction(d.inits, args, node, marker);
+        return marker.result ?? ui.call(f, [], node);
+      }
+      return ui.call(f, args, node);
+    }
     fail(`Cannot call value of non-function type '${typeDesc(f)}'`, node);
   }
 
@@ -1002,6 +1029,25 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         const t = typeArg(args[0], node);
         return fromJSON(j, t, node, "");
       })], ["decode"])),
+      // Scanner(string: hex).scanHexInt64(&value): the usual way to read a colour like "#3366CC"
+      // CharacterSet(charactersIn: "#-"): a set of exactly those characters
+      CharacterSet: new SBuiltin("CharacterSet", (args) => { const c = new SCharSet("custom"); /** @type {any} */ (c).chars = [...String(args[0]?.v ?? "")]; return c; }),
+      Scanner: new SBuiltin("Scanner", (args) => {
+        let text = String(args[0]?.v ?? ""), pos = 0;
+        const scan = (re, conv) => new SBuiltin("scan", (as) => {
+          const m = re.exec(text.slice(pos).replace(/^\s+/, (w) => { pos += w.length; return ""; }));
+          const out = as[0]?.v;
+          if (!m) return out instanceof SRef ? false : NIL;
+          pos += m[0].length;
+          const v = conv(m[0]);
+          if (out instanceof SRef) { out.set(v); return true; }
+          return as.length ? true : new SOpt(v);
+        });
+        const hex = scan(/^(?:0[xX])?[0-9a-fA-F]+/, (w) => BigInt("0x" + w.replace(/^0[xX]/, "")));
+        const int = scan(/^[+-]?\d+/, (w) => BigInt(w));
+        const dbl = scan(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/, (w) => Number(w));
+        return new STuple([hex, hex, hex, int, int, dbl, dbl, text.length === 0], ["scanHexInt64", "scanHexInt32", "scanUInt64", "scanInt", "scanInt64", "scanDouble", "scanFloat", "isAtEnd"]);
+      }),
       JSONEncoder: new SBuiltin("JSONEncoder", () => {
         // a class, so `let encoder = JSONEncoder()` can still set outputFormatting
         const def = newDef("class", "JSONEncoder", null);
@@ -1474,7 +1520,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         return se.self;
       }
       case "super": fail("'super' must be followed by a member, like super.init()", e);
-      case "implicit": if (ui) { try { return implicitMember(e.name, hint, e); } catch (x) { if (x instanceof SwiftError) return ui.sym(e.name); throw x; } } return implicitMember(e.name, hint, e);
+      case "implicit": if (ui) { try { return implicitMember(e.name, hint, e); } catch (x) { if (!(x instanceof SwiftError)) throw x; const u = uiImplicit(e.name, e); return u !== NOT_FOUND ? u : ui.sym(e.name); } } return implicitMember(e.name, hint, e);
       case "paren": return evalExpr(e.e, env, hint);
       case "arr": {
         const elHint = hint?.k === "arr" ? hint.of : null;
@@ -1643,6 +1689,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       if (c.name === "init" && c.base.k === "self") {
         const se = selfEnv(env);
         const self = se.self;
+        if (self?.uiInit) { self.result = ui.call(new SSym([self.uiInit]), evalArgs(e.args, env), e); return undefined; }
         const inits = self.def.inits;
         return callFunction(inits, evalArgs(e.args, env), e, self);
       }
@@ -1671,7 +1718,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     if (c.k === "implicit") {
       let target;
-      if (ui) { try { target = implicitMember(c.name, hint, c); } catch (x) { if (!(x instanceof SwiftError)) throw x; target = ui.sym(c.name); } }
+      if (ui) { try { target = implicitMember(c.name, hint, c); } catch (x) { if (!(x instanceof SwiftError)) throw x; const u = uiImplicit(c.name, c); target = u !== NOT_FOUND ? u : ui.sym(c.name); } }
       else target = implicitMember(c.name, hint, c);
       return callValue(target, evalArgs(e.args, env), e);
     }
@@ -2484,6 +2531,11 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         case "contains":
           if (a0.label === "where" || a0.v instanceof SFunc) { const f = fnArg(a0, node); return cs.some((c) => truthy(f(c), node)); }
           return base.includes(String(a0.v));
+        // search filters: case- and accent-insensitive
+        case "localizedCaseInsensitiveContains": case "localizedStandardContains": {
+          const fold = (x) => x.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+          return name === "localizedStandardContains" ? fold(base).includes(fold(String(a0.v))) : base.toLocaleLowerCase().includes(String(a0.v).toLocaleLowerCase());
+        }
         case "append": {
           const add = a0.label === "contentsOf" ? (a0.v instanceof SArray ? a0.v.items.join("") : String(a0.v)) : a0.v;
           if (typeof add !== "string") fail(`No exact matches in call to instance method 'append' (expected String, got '${typeDesc(add)}')`, a0.e);
@@ -2712,6 +2764,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   function takeWhile(list, f, node) { const out = []; for (const x of list) { if (!truthy(f(x), node)) break; out.push(x); } return out; }
   function shuffleInPlace(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function charSetRegex(set, many = false) {
+    if (set.chars) return new RegExp("[" + set.chars.map((c) => c.replace(/[\\\]^-]/g, (m) => "\\" + m)).join("") + "]", "u" + (many ? "g" : ""));
     const src = { whitespaces: "[ \\t]", whitespacesAndNewlines: "\\s", newlines: "[\\n\\r]", decimalDigits: "[0-9]", letters: "\\p{L}", punctuationCharacters: "\\p{P}",
       alphanumerics: "[\\p{L}\\p{N}]", uppercaseLetters: "\\p{Lu}", lowercaseLetters: "\\p{Ll}" }[set.name] ?? "\\s";
     return new RegExp(src, "u" + (many ? "g" : ""));
