@@ -464,8 +464,9 @@ test("image sets: Image(\"Name\") draws the project's image, the catalog lists i
     return JSON.stringify(validateProject(JSON.parse(JSON.stringify(p))));
   }, svg);
   expect(Object.keys(JSON.parse(json).images)).toEqual(["RedDot"]); // invalid names are dropped on load
+  await page.getByRole("button", { name: "Import" }).first().click(); // the Import sheet: a drop zone and Choose Files…
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import" }).first().click();
+  await page.getByRole("button", { name: "Choose Files…" }).click();
   await (await chooser).setFiles({ name: "Pictures.webui", mimeType: "application/json", buffer: Buffer.from(json) });
   await page.getByText("Pictures", { exact: true }).first().click();
   const stage = page.locator(".code-stage");

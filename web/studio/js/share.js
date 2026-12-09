@@ -27,25 +27,11 @@ export function exportSource(p) {
 }
 
 /** Lets the user pick .webui/.json files; resolves to validated projects. */
-export function pickProjectFiles() {
-  return new Promise((resolve) => {
-    const input = h("input", { type: "file", accept: ".webui,.json,application/json", multiple: true, style: { display: "none" } });
-    input.addEventListener("change", async () => {
-      const out = [];
-      for (const f of input.files) {
-        try {
-          if (f.size > 5 * 1024 * 1024) throw new Error("File is larger than 5 MB.");
-          out.push(validateProject(JSON.parse(await f.text())));
-        } catch (e) {
-          toast(`${f.name}: ${e.message.replace(/^Unexpected.*/, "not valid JSON.")}`);
-        }
-      }
-      input.remove();
-      resolve(out);
-    });
-    document.body.append(input);
-    input.click();
-  });
+/** A .webui project file → a project (throws with a readable message). */
+export async function readProjectFile(f) {
+  if (f.size > 5 * 1024 * 1024) throw new Error("File is larger than 5 MB.");
+  try { return validateProject(JSON.parse(await f.text())); }
+  catch (e) { throw new Error(String(e?.message ?? e).replace(/^Unexpected.*|^JSON.*/, "not valid JSON.")); }
 }
 
 // ---- share link: project compressed into the URL fragment (never sent to a server) ----

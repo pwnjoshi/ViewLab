@@ -5,7 +5,8 @@ import { deleteProject, duplicateProject, listProjects, loadProject, saveProject
 import { Preview } from "./render.js";
 import { LiveSwiftUI } from "./swiftui/live.js";
 import { appIcon, applyTheme, confirmSheet, cycleTheme, fullscreenButton, installButton, menu, sheet, symbolGrid, themeIcon, timeAgo, toast } from "./ui.js";
-import { exportProjectFile, exportSource, pickProjectFiles } from "./share.js";
+import { exportProjectFile, exportSource, readProjectFile } from "./share.js";
+import { entriesFromDrop, entriesFromFiles, entriesFromZip, importSwiftProject } from "./swiftimport.js";
 import { openEditor } from "./editor.js";
 import { createPlayground, listPlaygrounds, openPlayground } from "./playground.js";
 import { openLearn } from "./learn.js";
@@ -113,7 +114,7 @@ function dashboard() {
     return h("section", { class: "empty glass" },
       h("div", { style: { display: "flex", justifyContent: "center" } }, appIcon({ accent: "#0a84ff", icon: { symbol: "sparkles", color: "#0a84ff" } }, 72)),
       h("h2", { text: "Create your first app" }),
-      h("p", { text: "Start from a template, or import a .webui project file." }),
+      h("p", { text: "Start from a template, or import a SwiftUI project from Xcode." }),
       h("div", { class: "hstack", style: { justifyContent: "center" } },
         h("button", { class: "btn btn-primary btn-lg", onclick: () => newProjectWizard() }, icon("plus"), "New Project"),
         h("button", { class: "btn btn-lg glass", onclick: importFiles }, icon("square.and.arrow.down"), "Import")));
@@ -166,16 +167,85 @@ function dashboard() {
     }, { label: "Rename project" });
   }
 
-  async function importFiles() {
-    const projects = await pickProjectFiles();
-    for (const p of projects) saveProject(p);
-    if (projects.length) {
-      toast(`Imported ${projects.length} project${projects.length === 1 ? "" : "s"}`);
+  function importFiles() {
+    importSheet((projects) => {
+      for (const p of projects) saveProject(p);
       if (projects.length === 1) go(`/studio/p/${projects[0].id}`); else draw();
-    }
+    });
   }
 
   draw();
+}
+
+// ---------------- import: a SwiftUI project (folder, .zip, .swift files) or a .webui file ----------------
+function importSheet(done) {
+  sheet((close) => {
+    const status = h("div", { class: "import-status", role: "status", "aria-live": "polite" });
+    const say = (text, kind = "") => { status.className = `import-status ${kind}`; status.textContent = text; };
+    let busy = false;
+    const finish = (projects, msg) => { close(); toast(msg); done(projects); };
+
+    // what was given decides the route: .webui files are ViewLab projects; anything else is a Swift project
+    const run = async (getEntries, files, name) => {
+      if (busy) return;
+      busy = true; drop.classList.add("busy"); say("Reading…");
+      try {
+        const list = [...(files ?? [])];
+        if (list.length && list.every((f) => /\.(webui|json)$/i.test(f.name))) {
+          const ps = [];
+          for (const f of list) ps.push(await readProjectFile(f).catch((e) => { throw new Error(`${f.name}: ${e.message}`); }));
+          return finish(ps, `Imported ${ps.length} project${ps.length === 1 ? "" : "s"}`);
+        }
+        const zipFile = list.length === 1 && /\.zip$/i.test(list[0].name) ? list[0] : null;
+        const entries = zipFile ? await entriesFromZip(zipFile) : await getEntries();
+        // a dropped .webui or .zip inside a drop of one item
+        const { project, report } = await importSwiftProject(entries, zipFile?.name ?? name);
+        const bits = [`${report.swift} Swift file${report.swift === 1 ? "" : "s"}`, report.images && `${report.images} image${report.images === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+        const extra = [...report.notes, ...(report.skipped.length ? [`Not imported: ${report.skipped.slice(0, 3).join("; ")}${report.skipped.length > 3 ? ` and ${report.skipped.length - 3} more` : ""}.`] : [])];
+        finish([project], `Imported “${project.name}”: ${bits}${extra.length ? `. ${extra[0]}` : ""}`);
+      } catch (e) {
+        say(String(e?.message ?? e), "error");
+      } finally { busy = false; drop.classList.remove("busy"); }
+    };
+    const folderName = (files) => (files[0]?.webkitRelativePath || "").split("/")[0] || "";
+    const picker = (folder) => {
+      const input = h("input", { type: "file", multiple: true, style: { display: "none" }, ...(folder ? { webkitdirectory: "" } : { accept: ".zip,.swift,.webui,.json" }) });
+      input.addEventListener("change", () => { const fs = [...input.files]; input.remove(); if (fs.length) run(async () => entriesFromFiles(fs), folder ? null : fs, folder ? folderName(fs) : fs.length === 1 ? fs[0].name : "Imported App"); });
+      document.body.append(input); input.click();
+    };
+
+    const drop = h("div", { class: "import-drop", tabindex: "0", role: "button", "aria-label": "Drop a project here, or press Enter to choose files",
+      onclick: () => picker(false), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker(false); } } },
+      icon("square.and.arrow.down", { size: 30 }),
+      h("b", { text: "Drop a SwiftUI project here" }),
+      h("span", { text: "An Xcode project folder, a .zip of it, .swift files, or a ViewLab .webui file" }));
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => {
+      e.preventDefault(); drop.classList.remove("over");
+      const dt = /** @type {DataTransfer} */ (e.dataTransfer);
+      const files = [...dt.files];
+      const entry = dt.items[0]?.webkitGetAsEntry?.();
+      // one dropped file (.zip, .webui) goes by its type; folders and several files are read as a project
+      if (files.length === 1 && entry && !entry.isDirectory) return run(async () => entriesFromFiles(files), files, files[0].name);
+      const p = entriesFromDrop(dt); // read the entries now: the DataTransfer empties after this event
+      run(() => p, null, entry?.isDirectory ? entry.name : "Imported App");
+    });
+
+    return h("div", { class: "import-sheet" },
+      h("h2", { text: "Import" }),
+      h("p", { class: "sub", text: "Open a SwiftUI app made in Xcode (or anywhere else) and keep working on it here." }),
+      drop,
+      h("div", { class: "import-pick" },
+        h("button", { class: "btn", onclick: () => picker(false) }, icon("doc"), "Choose Files…"),
+        h("button", { class: "btn", onclick: () => picker(true) }, icon("folder"), "Choose Folder…")),
+      status,
+      h("ul", { class: "import-notes" },
+        h("li", { text: "Your @main App file and ContentView.swift run as the app; every other Swift file keeps its folder." }),
+        h("li", { text: "Images and the accent colour come from Assets.xcassets; the bundle identifier and iOS version from the .xcodeproj." }),
+        h("li", { text: "Tests, packages and build folders are left out. Everything stays in this browser: nothing is uploaded." })),
+      h("div", { class: "sheet-actions" }, h("button", { class: "btn", text: "Cancel", onclick: close })));
+  }, { cls: "import", label: "Import" });
 }
 
 // ---------------- new project wizard ----------------

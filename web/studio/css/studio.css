@@ -1046,3 +1046,16 @@ pre.lr-code.small { font-size: 12.5px; line-height: 19px; padding: 10px 12px; }
 .asset-name { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--hairline, #8883); background: transparent; color: inherit; min-width: 0; flex: 1; }
 .asset-actions { display: flex; gap: 8px; margin-top: 4px; }
 .asset-actions .danger { color: #ff3b30; }
+
+/* ---- import sheet ---- */
+.sheet.import { width: min(560px, 100% - 32px); }
+.import-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 20px; border: 1.5px dashed var(--hairline-strong, var(--hairline)); border-radius: 16px;
+  text-align: center; color: var(--text-2); cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+.import-drop b { color: var(--text); font-size: 16px; }
+.import-drop span { font-size: 13px; }
+.import-drop:hover, .import-drop:focus-visible, .import-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--text); outline: none; }
+.import-drop.busy { opacity: 0.6; pointer-events: none; }
+.import-pick { display: flex; gap: 10px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+.import-status { min-height: 20px; margin-top: 10px; text-align: center; font-size: 13px; color: var(--text-2); }
+.import-status.error { color: var(--danger); }
+.import-notes { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.5; }

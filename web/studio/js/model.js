@@ -479,7 +479,7 @@ export function validateProject(raw) {
   // Hand-edited generated files (@app, @content, @components) and the user's own Swift files.
   if (raw.files && typeof raw.files === "object") {
     const files = {};
-    for (const [k, v] of Object.entries(raw.files).slice(0, 60)) {
+    for (const [k, v] of Object.entries(raw.files).slice(0, MAX_FILES)) {
       if (typeof v === "string" && v.length <= 200000 && isUserFileKey(k)) files[k] = v;
     }
     if (Object.keys(files).length) p.files = files;
@@ -497,6 +497,7 @@ export function validateProject(raw) {
   return p;
 }
 
+export const MAX_FILES = 200; // Swift files in one project
 export const MAX_IMAGES = 100, MAX_IMAGE_BYTES = 2_000_000, MAX_IMAGES_TOTAL = 8_000_000;
 /** An image set name as Xcode allows it and Image("…") can use: letters, digits, _ and -. */
 export function isImageName(k) { return typeof k === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(k); }
@@ -504,9 +505,9 @@ export function isImageData(v) { return typeof v === "string" && /^data:image\/(
 /** File extension for an image data URL. */
 export function imageExt(v) { const t = /^data:image\/([a-z+]+);/.exec(v)?.[1] ?? "png"; return t === "svg+xml" ? "svg" : t === "jpeg" ? "jpg" : t; }
 
-/** Keys allowed in project.files: the three generated files, or Folder/Name.swift / Name.swift. */
+/** Keys allowed in project.files: the three generated files, or a Swift file at most five folders deep (an imported Xcode project keeps its folders). */
 export function isUserFileKey(k) {
-  return k === "@app" || k === "@content" || k === "@components" || /^(?:[A-Z][A-Za-z0-9]*\/)?[A-Z][A-Za-z0-9_+]*\.swift$/.test(k);
+  return k === "@app" || k === "@content" || k === "@components" || /^(?:[A-Za-z0-9][A-Za-z0-9 _+.-]{0,40}\/){0,5}[A-Za-z_][A-Za-z0-9_+-]{0,60}\.swift$/.test(k);
 }
 
 // Swift identifiers: UpperCamelCase type names, lowerCamelCase variables.

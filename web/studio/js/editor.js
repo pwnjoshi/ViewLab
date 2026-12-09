@@ -672,11 +672,18 @@ export function openEditor(app, project, { autorun = false } = {}) {
     // top-level files of the app folder first (App, ContentView), then sub-folders A→Z, Views first
     const inApp = all.filter((f) => f.startsWith(a + "/")).map((f) => f.slice(a.length + 1));
     const top = inApp.filter((f) => !f.includes("/")).sort((x, y) => (Number(y.endsWith("App.swift")) - Number(x.endsWith("App.swift"))) || x.localeCompare(y));
-    const dirs = [...new Set(inApp.filter((f) => f.includes("/")).map((f) => f.split("/")[0]))].sort((x, y) => Number(y === "Views") - Number(x === "Views") || x.localeCompare(y));
-    const dirKids = (d) => inApp.filter((f) => f.startsWith(d + "/")).sort((x, y) => {
-      const sx = screenOfFile(`${a}/${x}`) ? 0 : 1, sy = screenOfFile(`${a}/${y}`) ? 0 : 1;
-      return sx - sy || x.localeCompare(y);
-    }).map((f) => fileRow(`${a}/${f}`, 2));
+    // folders nest as deep as the files do (an imported Xcode project keeps its Features/Home/Views…)
+    const subdirs = (pre) => [...new Set(inApp.filter((f) => f.startsWith(pre) && f.slice(pre.length).includes("/")).map((f) => f.slice(pre.length).split("/")[0]))]
+      .sort((x, y) => Number(y === "Views") - Number(x === "Views") || x.localeCompare(y));
+    const dirKids = (d, depth) => {
+      const pre = d + "/";
+      const files = inApp.filter((f) => f.startsWith(pre) && !f.slice(pre.length).includes("/")).sort((x, y) => {
+        const sx = screenOfFile(`${a}/${x}`) ? 0 : 1, sy = screenOfFile(`${a}/${y}`) ? 0 : 1;
+        return sx - sy || x.localeCompare(y);
+      }).map((f) => fileRow(`${a}/${f}`, depth + 1));
+      return [...subdirs(pre).flatMap((s) => folder(`${a}/${pre}${s}`, s, depth + 1, dirKids(pre + s, depth + 1))), ...files];
+    };
+    const dirs = subdirs("");
     const head = h("div", { class: "code-nav-head" }, h("span", { text: "Project" }),
       h("button", { class: "btn btn-icon btn-ghost btn-sm", title: "New file", "aria-label": "New file", onclick: (e) => menu(e.currentTarget, [
         { label: "Screen (with design)", icon: "iphone", onClick: () => newFile("screen") },
@@ -696,7 +703,7 @@ export function openEditor(app, project, { autorun = false } = {}) {
         ...top.map((f) => fileRow(`${a}/${f}`, 1)),
         h("button", { class: "code-file", "aria-pressed": String(code.file === "@assets"), style: { paddingLeft: "23px" }, title: "Assets.xcassets: accent colour and app icon",
           onclick: () => { st.codeFile = "@assets"; buildCodeView(); } }, icon("photo"), h("span", { text: "Assets.xcassets" })),
-        ...dirs.flatMap((d) => folder(`${a}/${d}`, d, 1, dirKids(d))),
+        ...dirs.flatMap((d) => folder(`${a}/${d}`, d, 1, dirKids(d, 1))),
       ]), ...all.filter((f) => !f.startsWith(a + "/")).map((f) => fileRow(f, 0))];
     code.nav.replaceChildren(tabs, head, h("div", { class: "nav-tree" }, ...tree), filterBox);
     const cur = code.nav.querySelector(".nav-filter");

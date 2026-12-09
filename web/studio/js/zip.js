@@ -71,3 +71,46 @@ export function download(blob, filename) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+
+/**
+ * Reads a ZIP archive (as Finder, Windows or `zip` make them): stored and deflated entries.
+ * Returns [{ path, size, read() → Promise<Uint8Array> }]; nothing is decompressed until read() is called.
+ * @param {ArrayBuffer} buf
+ */
+export function unzip(buf) {
+  const v = new DataView(buf);
+  // the end-of-central-directory record is in the last 64 KB (after an optional comment)
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error("This isn't a ZIP file (or it is damaged).");
+  const count = v.getUint16(eocd + 10, true);
+  let p = v.getUint32(eocd + 16, true);
+  if (count === 0xffff || p === 0xffffffff) throw new Error("This ZIP is too large to open here (ZIP64).");
+  const dec = new TextDecoder();
+  const out = [];
+  for (let n = 0; n < count; n++) {
+    if (v.getUint32(p, true) !== 0x02014b50) throw new Error("This ZIP file is damaged.");
+    const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
+    const csize = v.getUint32(p + 20, true), size = v.getUint32(p + 24, true);
+    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true);
+    const local = v.getUint32(p + 42, true);
+    const path = dec.decode(new Uint8Array(buf, p + 46, nlen));
+    p += 46 + nlen + xlen + clen;
+    if (path.endsWith("/")) continue; // a folder
+    const encrypted = (flags & 1) !== 0;
+    out.push({
+      path, size,
+      async read() {
+        if (encrypted) throw new Error(`${path} is password-protected`);
+        if (v.getUint32(local, true) !== 0x04034b50) throw new Error("This ZIP file is damaged.");
+        const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+        const raw = new Uint8Array(buf, start, csize);
+        if (method === 0) return raw;
+        if (method !== 8) throw new Error(`${path} uses a compression this browser can't open`);
+        const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        return new Uint8Array(await new Response(s).arrayBuffer());
+      },
+    });
+  }
+  return out;
+}

@@ -211,3 +211,63 @@ struct ContentView: View {
   const label = await phone.getByText("Show Data Points").boundingBox();
   expect(label?.height ?? 99).toBeLessThan(30); // one line, not squeezed
 });
+
+test("import: an Xcode project as a .zip becomes a project that runs, with its folders, images, accent and settings", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Import" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Import" })).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose Files…" }).click();
+  await (await chooser).setFiles("e2e/fixtures/RecipeBox.zip");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  // the app runs from its own @main file: the list from the @Observable store, through the environment
+  const phone = page.locator(".code-stage, .canvas-stage").first();
+  await expect(phone.getByText("Pancakes")).toBeVisible({ timeout: 10000 });
+  await expect(phone.getByText("35 min")).toBeVisible();
+  // nested folders are kept; the test target is not
+  const nav = page.locator(".code-files");
+  for (const f of ["RecipeBoxApp.swift", "ContentView.swift", "Features", "Recipe.swift", "RecipeRow.swift", "RecipeDetail.swift"]) await expect(nav.getByText(f, { exact: true })).toBeVisible();
+  await expect(nav.getByText("RecipeBoxTests.swift")).toHaveCount(0);
+  const p = await page.evaluate(() => { const id = location.pathname.split("/").pop(); return JSON.parse(localStorage.getItem(`webui.studio.project.${id}`) ?? "{}"); });
+  expect(p.codeOnly).toBe(true);
+  expect(Object.keys(p.files).sort()).toEqual(["@app", "@content", "Features/Recipes/Views/RecipeDetail.swift", "Features/Recipes/Views/RecipeRow.swift", "Models/Recipe.swift"]);
+  expect(Object.keys(p.images ?? {})).toEqual(["Pancake"]);
+  expect(p.accent).toBe("#ff6633");
+  expect(p.bundleId).toBe("edu.geu.RecipeBox");
+  expect(p.deploymentTarget).toBe("17.4");
+  // the detail page pushes and shows the imported image
+  await phone.getByText("Pancakes").click();
+  await expect(phone.locator("img").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("import: a project folder and loose .swift files", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Import" }).first().click();
+  let chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose Folder…" }).click();
+  await (await chooser).setFiles("e2e/fixtures/RecipeBox");
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  await expect(page.locator(".code-stage, .canvas-stage").first().getByText("Dal")).toBeVisible({ timeout: 10000 });
+  // two loose view files with no App: ViewLab adds one that shows ContentView
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Import" }).first().click();
+  chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose Files…" }).click();
+  await (await chooser).setFiles([
+    { name: "ContentView.swift", mimeType: "text/plain", buffer: Buffer.from('import SwiftUI\nstruct ContentView: View {\n    var body: some View { Greeting(name: "Asha") }\n}\n') },
+    { name: "Greeting.swift", mimeType: "text/plain", buffer: Buffer.from('import SwiftUI\nstruct Greeting: View {\n    let name: String\n    var body: some View { Text("Hello, " + name) }\n}\n') },
+  ]);
+  await expect(page).toHaveURL(/\/studio\/p\//);
+  await expect(page.locator(".code-stage, .canvas-stage").first().getByText("Hello, Asha")).toBeVisible({ timeout: 10000 });
+  // a folder with no Swift in it says so instead of making an empty project
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "Import" }).first().click();
+  chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Choose Files…" }).click();
+  await (await chooser).setFiles([{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hi") }]);
+  await expect(page.locator(".import-status.error")).toContainText("No Swift files found");
+  expect(errors).toEqual([]);
+});
