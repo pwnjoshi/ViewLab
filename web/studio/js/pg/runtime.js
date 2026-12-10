@@ -104,6 +104,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (name === "Self") { const d = typeEnvDef(env); if (d) return new SType(d); }
     if (!BUILTIN_TYPES.has(name) && !(name in GLOBALS)) {
       const se = selfEnv(env); // implicit self property of a built-in type in an extension: `count`, `isEmpty`
+      if (se && ui && isUI(se.self) && /^[a-z]/.test(name)) return getMember(se.self, name, node); // opacity(0.5) in extension Color
       if (se && builtinKind(se.self)) { let v = NOT_FOUND; try { v = getMember(se.self, name, node); } catch { /* not a member */ } if (v !== NOT_FOUND) return v; }
     }
     if (BUILTIN_TYPES.has(name)) return new SType(null, name);
@@ -501,7 +502,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       addMembers(def.defaults, node.members, true);
       return;
     }
+    // members written in the extension see the scope the extension is written in (an app type extending a prelude type like EnvironmentValues)
     const saved = def.env;
+    def.env = new Env(env, { typeDef: def });
     addMembers(def, node.members, true);
     def.env = saved;
     for (const p of node.inherits) if (!def.protocols.includes(p)) def.protocols.push(p);
@@ -821,7 +824,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     env.fn = fn;
     // a SwiftUI result builder (`body`, a `some View` function, a container's closure) collects its views
-    if (ui && (extra.builder || (fn.ret?.k === "name" && (fn.ret.name === "View" || fn.ret.name === "Scene")) || fn.node?.mods?.includes("@ViewBuilder"))) env.builder = [];
+    if (ui && (extra.builder || (fn.ret?.k === "name" && (fn.ret.name === "View" || fn.ret.name === "Scene")) || fn.node?.mods?.includes("@ViewBuilder") || fn.viewBuilder)) env.builder = [];
     if (extra.onSelf) env.onSelf = extra.onSelf;
     try {
       if (fn.kind === "closure") bindClosureParams(fn, args, env, node);
@@ -836,6 +839,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
             env.define(p.name, { ref: a.v, isLet: false });
             continue;
           }
+          // a closure passed to an @ViewBuilder parameter builds views: { Text("A"); Text("B") }
+          if (ui && p.attrs?.includes("@ViewBuilder") && a.v instanceof SFunc) { env.define(p.name, { v: Object.assign(Object.create(Object.getPrototypeOf(a.v)), a.v, { viewBuilder: true }), isLet: true, type: p.type }); continue; }
           if (a.v instanceof SRef) fail(`'&' used with non-inout argument of type '${typeStr(p.type)}'`, a.e ?? node);
           env.define(p.name, { v: coerce(copyVal(a.v), p.type, a.e, "expected argument type"), isLet: true, type: p.type });
         }
@@ -1560,7 +1565,14 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         return d;
       }
       case "tuple": return new STuple(e.items.map((x) => copyVal(evalExpr(x.e, env))), e.items.some((x) => x.label) ? e.items.map((x) => x.label) : null);
-      case "closure": return new SFunc({ kind: "closure", name: "closure", params: e.params, body: e.body, ret: e.ret, env, node: e, closureLike: true });
+      case "closure": {
+        let cenv = env;
+        if (e.captures) { // [n] in: the closure keeps the value n had when it was made
+          cenv = new Env(env, {});
+          for (const c of e.captures) cenv.define(c.name, { v: copyVal(c.e ? evalExpr(c.e, env) : lookup(c.name, env, e)), isLet: true });
+        }
+        return new SFunc({ kind: "closure", name: "closure", params: e.params, body: e.body, ret: e.ret, env: cenv, node: e, closureLike: true });
+      }
       case "call": return evalCall(e, env, hint);
       case "keypath": return new SBuiltin(`\\${e.root ?? ""}.${e.path.join(".")}`, (args, node) => {
         if (args.length !== 1) fail("A key path used as a function takes one argument", node);
@@ -2047,6 +2059,10 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       }
       if (l instanceof SOpt) return l.v;
       return l;
+    }
+    if (e.l.k === "implicit" && e.r.k !== "implicit") { // .pi * r: the other side gives the type
+      const r = evalExpr(e.r, env, null);
+      return binaryOp(op, evalExpr(e.l, env, r), r, e, e.l, e.r);
     }
     const l = evalExpr(e.l, env, null);
     const r = evalExpr(e.r, env, e.r.k === "implicit" ? l : null);

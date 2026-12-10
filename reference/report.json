@@ -1,7 +1,7 @@
 {
-  "date": "2026-12-09",
-  "passed": 431,
-  "total": 431,
+  "date": "2026-12-10",
+  "passed": 455,
+  "total": 455,
   "results": [
     {
       "id": "text-basic",
@@ -4311,6 +4311,246 @@
       "shown": "",
       "area": "Models",
       "title": "a conformance added in an extension (CustomStringConvertible)",
+      "pass": true
+    },
+    {
+      "id": "color-ext-implicit-self",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "a Color method calling opacity(_:) without self",
+      "pass": true
+    },
+    {
+      "id": "font-ext-func",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Extensions",
+      "title": "a static func on Font",
+      "pass": true
+    },
+    {
+      "id": "generic-card-content",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a generic container view with @ViewBuilder content",
+      "pass": true
+    },
+    {
+      "id": "generic-card-init",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a generic view with an explicit init(@ViewBuilder content:)",
+      "pass": true
+    },
+    {
+      "id": "generic-list-row",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a generic list over any Identifiable item with a row builder",
+      "pass": true
+    },
+    {
+      "id": "viewbuilder-func-switch",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a @ViewBuilder function with a switch",
+      "pass": true
+    },
+    {
+      "id": "closure-prop-callback",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "a child reports back through a closure property",
+      "pass": true
+    },
+    {
+      "id": "anyview-array",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Composition",
+      "title": "views chosen from an enum in a computed property",
+      "pass": true
+    },
+    {
+      "id": "env-colorscheme",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Environment",
+      "title": "@Environment(\\.colorScheme) on a light phone",
+      "pass": true
+    },
+    {
+      "id": "env-custom-key-entry",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Environment",
+      "title": "a custom environment value set with .environment",
+      "pass": true
+    },
+    {
+      "id": "env-isenabled",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Environment",
+      "title": "@Environment(\\.isEnabled) inside a disabled view",
+      "pass": true
+    },
+    {
+      "id": "observable-nested-objects",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "an @Observable object holding another @Observable",
+      "pass": true
+    },
+    {
+      "id": "state-array-of-structs-edit",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "editing a struct in an array by index from a button",
+      "pass": true
+    },
+    {
+      "id": "class-inheritance-override",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a subclass overriding a method used in a view",
+      "pass": true
+    },
+    {
+      "id": "codable-decode-in-view",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "decoding JSON into models shown in a list",
+      "pass": true
+    },
+    {
+      "id": "result-type-switch",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "Result<Value, Error> switched in a view",
+      "pass": true
+    },
+    {
+      "id": "dictionary-foreach-sorted",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "ForEach over a dictionary's sorted keys",
+      "pass": true
+    },
+    {
+      "id": "lazy-var-struct",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a guard with multiple conditions and early return text",
+      "pass": true
+    },
+    {
+      "id": "where-clause-switch",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "switch with where and tuple patterns",
+      "pass": true
+    },
+    {
+      "id": "string-index-ops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "String.Index arithmetic: first word",
+      "pass": true
+    },
+    {
+      "id": "stride-by",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "stride(from:to:by:) in ForEach",
+      "pass": true
+    },
+    {
+      "id": "closure-capture-list",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a closure with a capture list",
+      "pass": true
+    },
+    {
+      "id": "optional-map-flatmap",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Optional.map and flatMap with Int(_:)",
+      "pass": true
+    },
+    {
+      "id": "enum-associated-computed",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a computed property switching associated values",
       "pass": true
     }
   ]

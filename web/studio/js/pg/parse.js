@@ -458,6 +458,8 @@ class Parser {
     const list = [];
     while (!this.is(")")) {
       const at = this.at();
+      const pattrs = [];
+      while (this.is("@")) { this.next(); pattrs.push("@" + this.ident()); } // init(@ViewBuilder content: () -> Content)
       let label = this.tok.t === "id" ? this.next().v : this.fail("Expected a parameter name");
       let name = label, twoNames = false;
       if (this.tok.t === "id" && !this.is(":")) { name = this.next().v; twoNames = true; }
@@ -466,6 +468,7 @@ class Parser {
       let type = this.parseType();
       const p = /** @type {any} */ ({ label, name, type, ...at });
       if (twoNames) p.twoNames = true;
+      if (pattrs.length) p.attrs = pattrs;
       if (type.inout) p.inout = true;
       if (type.k === "variadic") { p.variadic = true; type = type.of; p.type = type; }
       if (this.eat("=")) p.def = this.parseExpr(2);
@@ -957,9 +960,22 @@ class Parser {
     const at = this.at();
     this.expect("{");
     const saved = this.noTrail; this.noTrail = 0;
-    let params = null, ret = null;
+    let params = null, ret = null, captures = null;
     if (this.closureHasSignature()) {
-      if (this.is("[")) this.skipBalanced("[", "]");
+      // a capture list: [n] and [total = a + b] copy the value now; [weak self] changes nothing here
+      if (this.is("[")) {
+        this.next();
+        captures = [];
+        while (!this.is("]")) {
+          let weak = false;
+          if (this.is("weak") || this.is("unowned")) { this.next(); weak = true; if (this.is("(")) this.skipBalanced("(", ")"); }
+          const name = this.next().v;
+          const e = this.eat("=") ? this.parseExpr(0) : null;
+          if (!(weak && name === "self") && name !== "self") captures.push({ name, e });
+          if (!this.eat(",")) break;
+        }
+        this.expect("]");
+      }
       params = [];
       if (this.is("(")) {
         this.next();
@@ -985,12 +1001,19 @@ class Parser {
     }
     this.next();
     this.noTrail = saved;
-    return { k: "closure", params, ret, body, ...at };
+    return captures?.length ? { k: "closure", params, ret, body, captures, ...at } : { k: "closure", params, ret, body, ...at };
   }
 
   closureHasSignature() {
     let j = this.p, depth = 0;
     const ok = new Set([",", ":", "->", "?", "!", ".", "(", ")", "[", "]", "<", ">", "@", "..."]);
+    // a capture list first ([m = n * 10] in): skip it whole, whatever expressions it holds
+    if (this.t[j]?.t === "op" && this.t[j].v === "[") {
+      let d = 0;
+      for (; j < this.t.length; j++) { const tk = this.t[j]; if (tk.t === "eof") return false; if (tk.t === "op" && tk.v === "[") d++; if (tk.t === "op" && tk.v === "]" && --d === 0) { j++; break; } }
+      const nx = this.t[j];
+      if (!(nx?.t === "id" && nx.v === "in") && !(nx?.t === "op" && nx.v === "(") && nx?.t !== "id") return false;
+    }
     for (; j < this.t.length; j++) {
       const tk = this.t[j];
       if (tk.t === "eof") return false;

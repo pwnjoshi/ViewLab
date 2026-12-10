@@ -292,6 +292,16 @@ do { throw Failure.server(503) } catch { print(error.localizedDescription) }
 print(Failure.offline.localizedDescription)
 `, "Server error 503\nNo connection\n");
 
+t("capture lists copy the value; a leading .pi takes its type from the other side", String.raw`
+var n = 1
+let f = { [n] in "captured \(n)" }
+let g = { [m = n * 10] in m }
+n = 5
+print(f(), n, g())
+let r = 2.0
+print(.pi * r * r > 12)
+`, "captured 1 5 10\ntrue\n");
+
 t("if and switch as expressions", String.raw`
 let n = 7
 let size = if n > 10 { "big" } else if n > 5 { "medium" } else { "small" }
