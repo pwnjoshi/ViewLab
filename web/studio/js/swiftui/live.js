@@ -1802,6 +1802,25 @@ export class LiveSwiftUI {
           if (el.classList.contains("sui-shape")) cur.firstChild.classList.add("sui-fill");
           break;
         }
+        // .containerRelativeFrame(.horizontal) { w, _ in w * 0.5 } / (count:span:spacing:): a size from the screen's
+        // (the nearest scroll view's or window's) length on that axis
+        case "containerRelativeFrame": {
+          const axes = symName(a0) ?? "";
+          const sw = this.screen?.clientWidth || 393, sh = this.screen?.clientHeight || 852;
+          const f = m.args.find((x) => x.v instanceof SFunc)?.v;
+          const count = num(named("count")), span = num(named("span")) ?? 1, spacing = num(named("spacing")) ?? 0;
+          const len = (full, axis) => {
+            if (f) return num(this.api.call(f, [full, new SSym([axis])])) ?? full;
+            if (count) return (full - spacing * (count - 1)) / count * span + spacing * (span - 1);
+            return full;
+          };
+          const w = wrap("sui-frame");
+          if (axes !== "vertical") { w.style.width = `${len(sw, "horizontal")}px`; w.style.flex = "none"; }
+          if (axes !== "horizontal") { w.style.height = `${len(sh, "vertical")}px`; w.style.flex = "none"; }
+          for (const c of ["sui-grow-w", "sui-grow-h", "sui-grow-both"]) w.classList.remove(c);
+          if (el.classList.contains("sui-shape")) cur.firstChild.classList.add("sui-fill");
+          break;
+        }
         case "background": {
           // .background(alignment: .bottom) { … }: the content is the closure, not the first argument
           const bgArg = a0 === named("alignment") ? m.args.find((x) => x.label !== "alignment")?.v : a0;

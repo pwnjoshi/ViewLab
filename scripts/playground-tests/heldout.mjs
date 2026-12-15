@@ -302,6 +302,32 @@ let r = 2.0
 print(.pi * r * r > 12)
 `, "captured 1 5 10\ntrue\n");
 
+t("a custom property wrapper clamps through init, assignment and copies; value[keyPath:]", String.raw`
+@propertyWrapper
+struct Clamped {
+    private var value: Int
+    let range: ClosedRange<Int>
+    init(wrappedValue: Int, _ range: ClosedRange<Int>) {
+        self.range = range
+        value = min(max(wrappedValue, range.lowerBound), range.upperBound)
+    }
+    var wrappedValue: Int {
+        get { value }
+        set { value = min(max(newValue, range.lowerBound), range.upperBound) }
+    }
+}
+struct Volume { @Clamped(0...10) var level = 50 }
+var a = Volume()
+print(a.level)
+a.level = -3
+var b = a
+b.level = 7
+print(a.level, b.level)
+struct P { let name: String }
+let kp = \P.name
+print(P(name: "Ann")[keyPath: kp])
+`, "10\n0 7\nAnn\n");
+
 t("if and switch as expressions", String.raw`
 let n = 7
 let size = if n > 10 { "big" } else if n > 5 { "medium" } else { "small" }

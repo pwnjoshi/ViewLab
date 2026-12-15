@@ -156,6 +156,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     if (v instanceof SArray) { const c = new SArray(v.items.map(copyVal)); if (/** @type {any} */ (v).isData) /** @type {any} */ (c).isData = true; return c; }
     if (v instanceof SDict) { const d = new SDict(); for (const [k, e] of v.map) d.map.set(k, [e[0], copyVal(e[1])]); return d; }
     if (v instanceof SSet) { const d = new SSet(); for (const [k, e] of v.map) d.map.set(k, e); return d; }
+    if (v instanceof SBox && /** @type {any} */ (v).wrapper) return /** @type {any} */ (v).mk(copyVal(/** @type {any} */ (v).wrapper));
     if (v instanceof SStruct) { const f = new Map(); for (const [k, x] of v.fields) f.set(k, copyVal(x)); return new SStruct(v.def, f); }
     if (v instanceof SEnum) return new SEnum(v.def, v.name, v.vals ? copyVal(v.vals) : null);
     if (v instanceof STuple) return new STuple(v.items.map(copyVal), v.labels);
@@ -807,7 +808,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       fail(`Call can throw but is not marked with 'try' ('${cands[0].name}' is declared 'throws')`, node);
     const savedTry = tryDepth;
     tryDepth = 0;
-    try { return callFunctionBody(fnOrSet, args, node, self, extra); } finally { tryDepth = savedTry; }
+    const savedConts = conts;
+    conts = []; // a wait inside this call resumes the call's own code; its caller goes on now, as before
+    try { return callFunctionBody(fnOrSet, args, node, self, extra); } catch (x) { if (x === SUSPEND) return undefined; throw x; } finally { tryDepth = savedTry; conts = savedConts; }
   }
   function callFunctionBody(fnOrSet, args, node, self, extra) {
     let fn, matched;
@@ -1133,8 +1136,33 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       if (s.init && s.lazy) v = new SLazy(s.init, def.env);
       else if (s.init) v = coerce(copyVal(evalExpr(s.init, def.env, s.type)), s.type ?? null, s.init);
       else if (s.optional && !s.isLet) v = NIL;
-      obj.fields.set(s.name, v);
+      obj.fields.set(s.name, wrapProperty(s, v, def) ?? v);
     }
+  }
+  // @Clamped(0...10) var level = 5: a property wrapper the app wrote. The field holds a box that reads and writes the
+  // wrapper's wrappedValue (as @State's does), and the wrapper itself is _level.
+  function wrapProperty(s, v, def) {
+    const mods = s.node?.mods;
+    if (!mods) return null;
+    for (const m of mods) {
+      if (m[0] !== "@") continue;
+      const wdef = typeDefs.get(m.slice(1));
+      if (!wdef || !(wdef.node?.mods?.includes("@propertyWrapper") || findComputed(wdef, "wrappedValue") || wdef.stored.some((x) => x.name === "wrappedValue"))) continue;
+      const args = v === UNINIT ? [] : [{ label: "wrappedValue", v, e: s.init }];
+      const text = s.node.attrArgs?.[m];
+      if (text) {
+        const call = /** @type {any} */ (parse(`__pw(${text})`))[0]?.e;
+        for (const a of call?.args ?? []) args.push({ label: a.label, v: evalExpr(a.e, def.env), e: a.e });
+      }
+      if (v === UNINIT && !args.length) return null;
+      const mk = (w) => {
+        const box = /** @type {any} */ (new SBox(() => getMember(w, "wrappedValue", s.node), (nv) => setMember(w, "wrappedValue", nv, s.node, def.env)));
+        box.wrapper = w; box.mk = mk; // a copy of the struct gets its own wrapper (value semantics)
+        return box;
+      };
+      return mk(construct(new SType(wdef), args, s.node));
+    }
+    return null;
   }
 
   function memberwise(obj, def, args, node) {
@@ -1142,6 +1170,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     const m = matchArgs({ params }, args, node);
     for (const x of m) {
       if (x.def) continue;
+      const cur = obj.fields.get(x.p.name);
+      if (cur instanceof SBox && /** @type {any} */ (cur).wrapper) { cur.set(copyVal(x.a.v)); continue; } // a wrapped property: through its wrapper
       obj.fields.set(x.p.name, coerce(copyVal(x.a.v), x.p.type, x.a.e, "expected argument type"));
     }
     return obj;
@@ -1166,6 +1196,34 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   /** a break or continue (`kind`) that this loop takes: an unlabelled one, or one naming its label */
   function jump(x, kind, s) { return x === kind || (x?.of === kind && x.label === s.label); }
 
+  // Waits that resume: while a statement that contains a Task.sleep runs, what comes after it (the rest of the
+  // block, the loop going round again) is pushed here; a sleep takes the whole stack with it and runs it later.
+  let conts = [];
+  const SUSPEND = { signal: "suspend" };
+  function hasSleep(n) {
+    if (!n || typeof n !== "object") return false;
+    if (n.hasSleep !== undefined) return n.hasSleep;
+    let r = false;
+    if (Array.isArray(n)) r = n.some(hasSleep);
+    else if (n.k === "closure" || n.k === "func") r = false;
+    else if (n.k === "call" && n.callee?.k === "member" && n.callee.name === "sleep" && n.callee.base?.k === "id" && n.callee.base.name === "Task") r = true;
+    else for (const k in n) { if (k !== "line" && k !== "col" && hasSleep(n[k])) { r = true; break; } }
+    try { Object.defineProperty(n, "hasSleep", { value: r, enumerable: false }); } catch { /* frozen */ }
+    return r;
+  }
+  function resume(stack) {
+    while (stack.length) {
+      const k = stack.pop();
+      conts = stack.slice();
+      try { k(); } catch (x) { if (x === SUSPEND) return; if (x instanceof Return) return; throw x; } finally { conts = []; }
+    }
+  }
+  /** run body, with `then` pushed as what comes after it if a wait inside suspends it */
+  function withCont(node, then, body) {
+    if (!ui?.later || !hasSleep(node)) return body();
+    conts.push(then);
+    try { return body(); } finally { conts.pop(); }
+  }
   function execBlock(stmts, env) {
     hoist(stmts, env);
     let defers = null;
@@ -1180,8 +1238,12 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
         if (ms >= 0) { const r = selfFnRet(env); if (r && !(r.k === "name" && (r.name === "Void" || r.name === "()"))) continue; }
         // …and in a throwing function: an error after the wait must still reach the caller’s do/catch
         if (ms >= 0 && selfFnThrows(env)) continue;
-        if (ms >= 0) { const rest = stmts.slice(i + 1); ui.later(ms, () => { try { execBlock(rest, env); } catch (x) { if (!(x instanceof Return)) throw x; } }); return; }
-        exec(s, env);
+        if (ms >= 0) {
+          const rest = stmts.slice(i + 1), stack = [...conts, () => execBlock(rest, env)];
+          ui.later(ms, () => resume(stack));
+          throw SUSPEND;
+        }
+        withCont(s, () => execBlock(stmts.slice(i + 1), env), () => exec(s, env));
       }
     } finally {
       if (defers) for (const d of defers) execBlock(d, new Env(env));
@@ -1237,7 +1299,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
           tick(s);
           const cenv = new Env(env);
           if (!evalConds(s.conds, cenv)) break;
-          try { execBlock(s.body, cenv); }
+          try { withCont(s.body, () => exec(s, env), () => execBlock(s.body, cenv)); }
           catch (x) { if (jump(x, BREAK, s)) break; if (jump(x, CONTINUE, s)) continue; throw x; }
         }
         return;
@@ -2315,6 +2377,8 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
   function getIndex(base, args, node) {
     // $flags[1], $dict["k"]: a binding to one element, which reads and writes the array through the binding
     if (base instanceof SBox) return new SBox(() => getIndex(base.get(), args, node), (nv) => { const c = copyVal(base.get()); setIndex(c, args, nv, node, null); base.set(c); });
+    // value[keyPath: \\.name]: the key path read from this value
+    if (args.length === 1 && args[0].label === "keyPath" && args[0].v instanceof SBuiltin) return args[0].v.fn([{ label: null, v: base }], node);
     const own = userSubscript(base, "subscript");
     if (own) return callFunction(own, args, node, base);
     const a = args[0];

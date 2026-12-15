@@ -1,7 +1,7 @@
 {
-  "date": "2026-12-10",
-  "passed": 455,
-  "total": 455,
+  "date": "2026-12-15",
+  "passed": 483,
+  "total": 483,
   "results": [
     {
       "id": "text-basic",
@@ -4551,6 +4551,286 @@
       "shown": "",
       "area": "Swift",
       "title": "a computed property switching associated values",
+      "pass": true
+    },
+    {
+      "id": "property-wrapper-clamped",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a custom @propertyWrapper (Clamped) in a model",
+      "pass": true
+    },
+    {
+      "id": "protocol-associated-type",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a protocol with an associatedtype",
+      "pass": true
+    },
+    {
+      "id": "generic-constraint-where",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a generic function with a where clause",
+      "pass": true
+    },
+    {
+      "id": "custom-operator",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "an operator defined for a struct",
+      "pass": true
+    },
+    {
+      "id": "comparable-struct-sort",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a Comparable struct sorted with sorted()",
+      "pass": true
+    },
+    {
+      "id": "keypath-map",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "map(\\.name) with a key path",
+      "pass": true
+    },
+    {
+      "id": "keypath-generic-sort",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a generic sort by a KeyPath argument",
+      "pass": true
+    },
+    {
+      "id": "actor-counter",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "an actor used from a task",
+      "pass": true
+    },
+    {
+      "id": "async-let-parallel",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "async let for two loads at once",
+      "pass": true
+    },
+    {
+      "id": "rethrows-map",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "try inside map with a throwing closure",
+      "pass": true
+    },
+    {
+      "id": "defer-order",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "defer runs at scope exit, in reverse",
+      "pass": true
+    },
+    {
+      "id": "subscript-custom-default",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a custom subscript with a default label",
+      "pass": true
+    },
+    {
+      "id": "static-counter-ids",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a static var counting instances",
+      "pass": true
+    },
+    {
+      "id": "string-reversed-palindrome",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "String(s.reversed()) and lowercased filters",
+      "pass": true
+    },
+    {
+      "id": "set-algebra-view",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Set intersection sorted into a view",
+      "pass": true
+    },
+    {
+      "id": "geometry-reader-width",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "GeometryReader proxy.size.width drives a fraction",
+      "pass": true
+    },
+    {
+      "id": "containerrelativeframe",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "containerRelativeFrame(.horizontal) on a phone",
+      "pass": true
+    },
+    {
+      "id": "viewthatfits",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "ViewThatFits picks the first that fits",
+      "pass": true
+    },
+    {
+      "id": "layoutpriority",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "layoutPriority keeps one label whole",
+      "pass": true
+    },
+    {
+      "id": "login-form-validation",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "a sign-in form with validation messages",
+      "pass": true
+    },
+    {
+      "id": "counter-with-history",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "undo with a history stack",
+      "pass": true
+    },
+    {
+      "id": "cart-total",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "a cart with quantities and a formatted total",
+      "pass": true
+    },
+    {
+      "id": "filter-chips",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "category chips filter a list",
+      "pass": true
+    },
+    {
+      "id": "timer-countdown-state",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "a countdown driven by a repeating Task",
+      "pass": true
+    },
+    {
+      "id": "sleep-loop-then-after",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "code after a waiting loop runs once the loop ends",
+      "pass": true
+    },
+    {
+      "id": "sleep-in-if-then-after",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "a wait inside an if keeps the statements after the if in order",
+      "pass": true
+    },
+    {
+      "id": "property-wrapper-copy",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a copy of a struct gets its own property wrapper",
+      "pass": true
+    },
+    {
+      "id": "containerrelativeframe-size",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Layout",
+      "title": "containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: 0) is half the screen (402 pt on iPhone 16 Pro)",
       "pass": true
     }
   ]
