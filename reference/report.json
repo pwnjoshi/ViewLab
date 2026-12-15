@@ -1,7 +1,7 @@
 {
   "date": "2026-12-15",
-  "passed": 483,
-  "total": 483,
+  "passed": 505,
+  "total": 505,
   "results": [
     {
       "id": "text-basic",
@@ -4831,6 +4831,226 @@
       "shown": "",
       "area": "Layout",
       "title": "containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: 0) is half the screen (402 pt on iPhone 16 Pro)",
+      "pass": true
+    },
+    {
+      "id": "sleep-for-in-steps",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "a for-in loop that waits each step runs the steps, then what follows the loop",
+      "pass": true
+    },
+    {
+      "id": "sleep-for-range-break",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "break out of a waiting for-in loop",
+      "pass": true
+    },
+    {
+      "id": "sleep-repeat-while",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "repeat-while with a wait",
+      "pass": true
+    },
+    {
+      "id": "sleep-nested-loops",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "nested waiting loops run every pair in order",
+      "pass": true
+    },
+    {
+      "id": "sleep-progress-bar",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Async",
+      "title": "a ProgressView filled by a waiting loop",
+      "pass": true
+    },
+    {
+      "id": "wrapper-projected-dollar",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a property wrapper's $name is its projectedValue",
+      "pass": true
+    },
+    {
+      "id": "wrapper-underscore",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "_name inside the type is the wrapper itself",
+      "pass": true
+    },
+    {
+      "id": "wrapper-trimmed-string",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a String property wrapper (Trimmed)",
+      "pass": true
+    },
+    {
+      "id": "wrapper-in-class",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a property wrapper on a class property",
+      "pass": true
+    },
+    {
+      "id": "onboarding-pages",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "onboarding with Next and Get Started",
+      "pass": true
+    },
+    {
+      "id": "settings-sections-toggles",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "settings with dependent toggles",
+      "pass": true
+    },
+    {
+      "id": "rating-stars",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "a tappable star rating",
+      "pass": true
+    },
+    {
+      "id": "master-detail-edit-back",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "edit on a pushed page, the list updates on return",
+      "pass": true
+    },
+    {
+      "id": "badge-count-tab",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Screens",
+      "title": "a tab badge that follows state",
+      "pass": true
+    },
+    {
+      "id": "enum-caseiterable-next",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "cycling through CaseIterable cases",
+      "pass": true
+    },
+    {
+      "id": "struct-equatable-contains",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "contains on an array of Equatable structs",
+      "pass": true
+    },
+    {
+      "id": "hashable-set-of-structs",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a Set of Hashable structs removes duplicates",
+      "pass": true
+    },
+    {
+      "id": "dictionary-mapvalues-sorted",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Models",
+      "title": "a dictionary's totals sorted by value",
+      "pass": true
+    },
+    {
+      "id": "string-split-words-count",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "word count with split(separator:)",
+      "pass": true
+    },
+    {
+      "id": "int-random-in-range",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "Int.random(in:) stays inside its range",
+      "pass": true
+    },
+    {
+      "id": "optional-chaining-method",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "optional chaining through a method call",
+      "pass": true
+    },
+    {
+      "id": "tuple-return-destructure",
+      "error": null,
+      "failures": [],
+      "unsupported": [],
+      "shown": "",
+      "area": "Swift",
+      "title": "a function returning a named tuple, destructured",
       "pass": true
     }
   ]

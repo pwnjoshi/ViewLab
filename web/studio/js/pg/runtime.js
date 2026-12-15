@@ -109,6 +109,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
     }
     if (BUILTIN_TYPES.has(name)) return new SType(null, name);
     if (name in GLOBALS) { if (FOUNDATION_GLOBALS.has(name)) needFoundation(name, node, "global"); return GLOBALS[name]; }
+    if (name[0] === "$" && !/^\$\d+$/.test(name)) { const se = selfEnv(env); if (se && wrapperOf(se.self, "_" + name.slice(1))) return wrapperProjection(wrapperOf(se.self, "_" + name.slice(1)), name.slice(1), node); } // $points: a property wrapper's projectedValue
     if (/^\$\d+$/.test(name)) fail(`Anonymous closure argument '${name}' isn't available here`, node);
     if (ui) {
       for (let e = env; e; e = e.parent) { const pb = e.vars.get("$" + name); if (pb && pb.v instanceof SBox) return pb.v.get(); }
@@ -126,6 +127,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       const self = e.self;
       if ((self instanceof SStruct || self instanceof SObject) && self.fields.has(name)) {
         const raw = self.fields.get(name);
+        if (raw instanceof SBox && /** @type {any} */ (raw).wrapper) return wrapperProjection(/** @type {any} */ (raw).wrapper, name, node);
         if (raw instanceof SBox) return raw;
         if (raw instanceof SObject) return ui.objectBox(raw);
         fail(`Cannot find '$${name}' in scope: mark '${name}' with @State (or @Binding) to get a binding`, node);
@@ -586,7 +588,19 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
 
   // ------------------------------------------------ members
 
+  /** `_name` on a value whose `name` is a wrapped property: the wrapper */
+  function wrapperOf(v, name) {
+    if (name[0] !== "_" || !(v instanceof SStruct || v instanceof SObject)) return null;
+    /** @type {any} */ const b = v.fields.get(name.slice(1));
+    return b instanceof SBox && /** @type {any} */ (b).wrapper ? /** @type {any} */ (b).wrapper : null;
+  }
+  /** `$name` on a wrapped property: the wrapper's projectedValue */
+  function wrapperProjection(w, name, node) {
+    if (!hasMember(w, "projectedValue")) fail(`Value of type '${typeDesc(w)}' has no projected value: give it a 'projectedValue' to use '${name}'`, node);
+    return getMember(w, "projectedValue", node);
+  }
   function hasMember(v, name) {
+    if (wrapperOf(v, name)) return true;
     if (v instanceof SStruct || v instanceof SObject) return hasStored(v.def, name) || !!findComputed(v.def, name) || !!findMethods(v.def, name);
     if (v instanceof SEnum) return !!findComputed(v.def, name) || !!findMethods(v.def, name) || (name === "rawValue" && !!v.def.rawType);
     if (v instanceof SType && v.def) return !!findStatic(v.def, name) || !!findMethods(v.def, name, true) || v.def.cases.has(name);
@@ -645,6 +659,9 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       return v.items[i];
     }
     if (v instanceof SStruct || v instanceof SObject) {
+      const wr = wrapperOf(v, name);
+      if (wr) return wr; // _level: the property wrapper itself
+      if (name[0] === "$" && /** @type {any} */ (v.fields.get(name.slice(1)))?.wrapper) return wrapperProjection(/** @type {any} */ (v.fields.get(name.slice(1))).wrapper, name.slice(1), node);
       if (v.fields.has(name)) {
         let x = v.fields.get(name);
         if (x instanceof SLazy) { x = coerce(copyVal(evalExpr(x.e, new Env(x.env, { self: v, selfMutable: true }))), findStoredProp(v.def, name)?.type, x.e); v.fields.set(name, x); }
@@ -1307,7 +1324,7 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       case "repeat": {
         for (;;) {
           tick(s);
-          try { execBlock(s.body, new Env(env)); }
+          try { withCont(s.body, () => { if (truthy(evalExpr(s.cond, env), s.cond)) exec(s, env); }, () => execBlock(s.body, new Env(env))); }
           catch (x) { if (jump(x, BREAK, s)) break; if (!jump(x, CONTINUE, s)) throw x; }
           if (!truthy(evalExpr(s.cond, env), s.cond)) break;
         }
@@ -1315,6 +1332,24 @@ export function runSwift(src, { maxSteps = 20_000_000, timeLimit = 4000, now = (
       }
       case "for": {
         const seq = evalExpr(s.seq, env);
+        // a loop that waits (Task.sleep in its body): after the wait it goes on from the next item
+        if (ui?.later && hasSleep(s.body)) {
+          const items = [...iterate(seq, s.seq)];
+          const run = (from) => {
+            for (let i = from; i < items.length; i++) {
+              tick(s);
+              const lenv = new Env(env);
+              const binds = [];
+              if (!matchPattern(s.pattern, items[i], lenv, binds)) continue;
+              for (const [n, v, isLet] of binds) lenv.vars.set(n, { v: copyVal(v), isLet });
+              if (s.where && !truthy(evalExpr(s.where, lenv), s.where)) continue;
+              try { withCont(s.body, () => run(i + 1), () => execBlock(s.body, lenv)); }
+              catch (x) { if (jump(x, BREAK, s)) break; if (jump(x, CONTINUE, s)) continue; throw x; }
+            }
+          };
+          run(0);
+          return;
+        }
         for (const item of iterate(seq, s.seq)) {
           tick(s);
           const lenv = new Env(env);

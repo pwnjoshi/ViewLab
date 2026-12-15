@@ -328,6 +328,26 @@ let kp = \P.name
 print(P(name: "Ann")[keyPath: kp])
 `, "10\n0 7\nAnn\n");
 
+t("a property wrapper's _name and $name (projectedValue)", String.raw`
+@propertyWrapper
+struct Logged {
+    private(set) var history: [Int] = []
+    private var value: Int
+    init(wrappedValue: Int) { value = wrappedValue }
+    var wrappedValue: Int { get { value } set { history.append(newValue); value = newValue } }
+    var projectedValue: [Int] { history }
+}
+struct Score {
+    @Logged var points = 0
+    func report() -> String { "\(points) after \(_points.projectedValue.count) changes, \($points)" }
+}
+var s = Score()
+s.points = 3
+s.points = 8
+print(s.report())
+print(s.$points.count)
+`, "8 after 2 changes, [3, 8]\n2\n");
+
 t("if and switch as expressions", String.raw`
 let n = 7
 let size = if n > 10 { "big" } else if n > 5 { "medium" } else { "small" }

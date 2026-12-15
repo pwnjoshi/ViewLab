@@ -34,6 +34,7 @@ import { ROUND10 } from "./cases-round10.js";
 import { ROUND11 } from "./cases-round11.js";
 import { ROUND12 } from "./cases-round12.js";
 import { ROUND13 } from "./cases-round13.js";
+import { ROUND14 } from "./cases-round14.js";
 
 const V = (body, extra = "") => `import SwiftUI\n${extra}\nstruct ContentView: View {\n${body}\n}\n`;
 
@@ -285,4 +286,5 @@ export const CASES = [
   ...ROUND11,
   ...ROUND12,
   ...ROUND13,
+  ...ROUND14,
 ];
